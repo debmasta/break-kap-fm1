@@ -14,7 +14,7 @@
 *   classics/james_brown_funky_drummer.wav      99.81   2     4   DRUMMER
 *   classics/jimmy_mcgriff_the_worm.wav         109.79  2     4   THE WORM
 *   classics/lyn_collins_think_about_it.wav     113.78  2     4   THINK
-*   classics/james_brown_cold_sweat.wav         114     2     4   COLD SWEAT
+-   classics/james_brown_cold_sweat.wav         114     2     4   COLD SWEAT
 *   classics/bobby_byrd_hot_pants.wav           114.78  2     4   HOT PANTS
 *   classics/incredible_bongo_band_apache.wav   114.78  2     4   APACHE
 -   classics/lightnin_rod_sport.wav             120.69  2     4   SPORT

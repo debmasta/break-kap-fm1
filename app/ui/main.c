@@ -1252,6 +1252,49 @@ static void cu_reply(uint32_t cmd, uint32_t code, const uint8_t *d, uint32_t n)
     (void)plat_sysex_send(f, k);
 }
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+/* STATUS (cmd 7, BREAK KAP PADS's screen: asked some 20 times a second): what plays, as 38 bytes in the reply 0x47 (its
+ * own buffer, nothing of the demo's scratch; the demo and the scene left as they are). 0 version 1, 1 playing, 2-3 the
+ * tempo x10, 4 the page, 5 the break, 6 the breaks, 7 the pattern, 8 the step (low byte), 9 its place in the bar (-1
+ * none), 10 the slice sounding (-1), 11 the white key looping (-1), 12-15 the pads (bit PAD_*), 16 the tape's speed, 17
+ * the gate (0..255), 18 the roll's rate, 19 how far into the step (0..255), 20-31 the break's name, 32-37 the drum lanes
+ * now (kick, snare, hat: a bit a step of the bar) */
+static void status_send(void)
+{
+    brk_status_t st;
+    uint8_t d[38], f[56];
+    const char *nm = break_name(set.brk);
+    uint32_t i, k;
+    brk_status(&st);
+    d[0] = 1u;
+    d[1] = st.playing;
+    d[2] = (uint8_t)(set.tempo_x10 & 0xFFu);
+    d[3] = (uint8_t)(set.tempo_x10 >> 8);
+    d[4] = (uint8_t)ui.page;
+    d[5] = set.brk;
+    d[6] = (uint8_t)n_breaks;
+    d[7] = set.pattern;
+    d[8] = (uint8_t)((uint32_t)st.step & 0xFFu);
+    d[9] = (uint8_t)st.bar16;
+    d[10] = (uint8_t)st.slice;
+    d[11] = (uint8_t)st.key;
+    for (i = 0; i < 4u; i++)
+        d[12u + i] = (uint8_t)(st.pads >> (8u * i));
+    d[16] = (uint8_t)(st.tape < 0.0f ? 0.0f : st.tape > 1.0f ? 255.0f : st.tape * 255.0f);
+    d[17] = (uint8_t)(st.gate < 0.0f ? 0.0f : st.gate > 1.0f ? 255.0f : st.gate * 255.0f);
+    d[18] = st.roll_div;
+    d[19] = (uint8_t)(st.phase < 0.0f ? 0.0f : st.phase > 1.0f ? 255.0f : st.phase * 255.0f);
+    for (i = 0; i < 12u; i++)
+        d[20u + i] = (uint8_t)nm[i];
+    for (i = 0; i < 3u; i++) {
+        d[32u + 2u * i] = (uint8_t)(lane_now[i] & 0xFFu);
+        d[33u + 2u * i] = (uint8_t)(lane_now[i] >> 8);
+    }
+    f[0] = 0xF0; f[1] = 0x7D; f[2] = 0x43; f[3] = 0x48; f[4] = 0x47u; f[5] = 0u;
+    k = 6u + pack7(d, 38u, f + 6);
+    f[k++] = 0xF7;
+    (void)plat_sysex_send(f, k);
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint8_t *u = (uint8_t *)&demo_sky, a[16];
@@ -1259,6 +1302,10 @@ int app_sysex(const uint8_t *p, uint32_t n)
     if (n < 4u || p[0] != 0x7Du || p[1] != 0x43u || p[2] != 0x48u)
         return 0;
     cmd = p[3];
+    if (cmd == 7u) {                     /* STATUS: any time, nothing else touched */
+        status_send();
+        return 1;
+    }
     if (demo.on)
         demo_end();
     if (mq_scene)                        /* (its trail and floor share the scratch) */
