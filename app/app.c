@@ -561,12 +561,30 @@ int app_ble_at_boot(void) { return !set.ble_off; }
 
 /* main loop, every pass: MIDI in. With clock in on, ticks set the tempo (a beat's worth, smoothed) and every beat
  * the loop's phase (brk_sync, in the render); start, continue and stop drive the transport */
+static void status_send(uint32_t to);    /* (ui/main.c: STATUS, BREAK KAP PADS's screen) */
 void app_loop(void)
 {
     uint32_t pkt;
     int port;
+    static uint8_t bx[8], bn;            /* a SysEx from Bluetooth, as its USB-MIDI packets come (fm1-base passes them on;
+                                          * USB's go to app_sysex): only STATUS's ask, F0 7D 43 48 07 F7, is answered */
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = pkt >> 8 & 0xFFu, t = plat_ms(), d1 = pkt >> 16 & 0x7Fu, d2 = pkt >> 24 & 0x7Fu;
+        if (port == PORT_BLE && (pkt & 0xFu) >= 4u && (pkt & 0xFu) <= 7u) {
+            uint32_t cin = pkt & 0xFu, m = cin == 4u ? 3u : cin - 4u, j, to = plat_midi_in_from();
+            if (st == 0xF0u)
+                bn = 0;
+            for (j = 0; j < m; j++)
+                if (bn < sizeof bx)
+                    bx[bn++] = (uint8_t)(pkt >> (8u + 8u * j));
+            if (cin != 4u) {
+                if (bn == 6u && bx[0] == 0xF0u && bx[1] == 0x7Du && bx[2] == 0x43u && bx[3] == 0x48u && bx[4] == 7u &&
+                    bx[5] == 0xF7u && to)
+                    status_send(to);
+                bn = 0;
+            }
+            continue;
+        }
         if (st >= 0x80u && st < 0xF0u && !midi_ch_ok(st))
             continue;                    /* another channel's (GLOBAL's CHANNEL part: not OMNI) */
         mo_quiet = 1u;

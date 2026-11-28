@@ -1258,7 +1258,7 @@ static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | 
  * none), 10 the slice sounding (-1), 11 the white key looping (-1), 12-15 the pads (bit PAD_*), 16 the tape's speed, 17
  * the gate (0..255), 18 the roll's rate, 19 how far into the step (0..255), 20-31 the break's name, 32-37 the drum lanes
  * now (kick, snare, hat: a bit a step of the bar) */
-static void status_send(void)
+static void status_send(uint32_t to)     /* to: 0 USB (the SysEx path), else the Bluetooth link(s) asking */
 {
     brk_status_t st;
     uint8_t d[38], f[56];
@@ -1292,7 +1292,19 @@ static void status_send(void)
     f[0] = 0xF0; f[1] = 0x7D; f[2] = 0x43; f[3] = 0x48; f[4] = 0x47u; f[5] = 0u;
     k = 6u + pack7(d, 38u, f + 6);
     f[k++] = 0xF7;
-    (void)plat_sysex_send(f, k);
+    if (!to) {
+        (void)plat_sysex_send(f, k);
+        return;
+    }
+    if (plat_midi_out_room(to) < (k + 2u) / 3u)   /* (Bluetooth: USB-MIDI SysEx packets, 3 bytes each, CIN 4 but the
+                                                   * last, 5..7; a reply that does not fit now is skipped: the next ask) */
+        return;
+    for (i = 0; i < k; i += 3u) {
+        uint32_t m = k - i < 3u ? k - i : 3u, cin = i + 3u < k ? 4u : 4u + m, pkt = cin, j;
+        for (j = 0; j < m; j++)
+            pkt |= (uint32_t)f[i + j] << (8u + 8u * j);
+        plat_midi_send(pkt, to);
+    }
 }
 
 int app_sysex(const uint8_t *p, uint32_t n)
@@ -1303,7 +1315,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         return 0;
     cmd = p[3];
     if (cmd == 7u) {                     /* STATUS: any time, nothing else touched */
-        status_send();
+        status_send(0u);
         return 1;
     }
     if (demo.on)
