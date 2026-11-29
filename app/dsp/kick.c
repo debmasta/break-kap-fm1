@@ -5,6 +5,11 @@
 #include "kick.h"
 #include "brk.h"
 #include "brk_math.h"
+/* BREAK KAP FM-1: LOAF BREAKER's engine without its STACK (a second voice) and its step-by-step pictures, which the app
+ * does not use: their RAM (~480 B) and pool (~900 B) are not there to spare. KICK_LEAN 0 puts them back */
+#ifndef KICK_LEAN
+#define KICK_LEAN 1
+#endif
 
 const char *const KICK_LAYER_NAME[KICK_LAYERS] = {"SUB", "PUNCH", "GRIT", "CLICK"};
 const char *const KICK_FX_NAME[KICK_FX] = {"OFF", "DRIVE", "CRUNCH", "FILTER", "RING MOD"};
@@ -116,11 +121,13 @@ void kick_set_clean_sub(float amount) { p_csub = amount; }
 static volatile kick_t p_k;
 static volatile int8_t p_syn[KS_N];      /* (SYNTH) the main loop's */
 static volatile kick_lab_t p_lab;        /* LOAF BREAKER LAB: the kick playing's */
+#if !KICK_LEAN
 static volatile kick_t p_ak;             /* STACK's attack: its kick, SYNTH, LAB; on */
 static volatile int8_t p_asyn[KS_N];
 static volatile kick_lab_t p_alab;
-static volatile uint8_t p_aon, p_solo;
 static kv_t kv2;                         /* the attack's voice */
+#endif
+static volatile uint8_t p_aon, p_solo;
 BRK_COLD void kick_set_lab(const kick_lab_t *l) { *(kick_lab_t *)&p_lab = *l; }
 BRK_COLD void kick_set_stack(const kick_t *k, const int8_t *syn, const kick_lab_t *l)
 {
@@ -130,11 +137,17 @@ BRK_COLD void kick_set_stack(const kick_t *k, const int8_t *syn, const kick_lab_
         return;
     }
     p_aon = 0u;                          /* (not read half-written) */
+#if !KICK_LEAN
     *(kick_t *)&p_ak = *k;
     for (i = 0; i < KS_N; i++)
         p_asyn[i] = syn[i];
     *(kick_lab_t *)&p_alab = *l;
     p_aon = 1u;
+#else
+    (void)i;
+    (void)syn;
+    (void)l;
+#endif
 }
 void kick_set_solo(uint32_t s) { p_solo = (uint8_t)(s > 2u ? 0u : s); }
 BRK_COLD float kick_lab_ms(uint32_t what, uint32_t v)
@@ -437,7 +450,11 @@ BRK_COLD static void kc_make(const kick_t *k, kc_t *c, const volatile int8_t *sy
                                           * into the drive sample by sample) */
         if (x.xo)
             xo_last = x.xo;
+#if !KICK_LEAN
         else if (kv.xw > 0.002f || kv2.xw > 0.002f)
+#else
+        else if (kv.xw > 0.002f)
+#endif
             x.xo = xo_last;
         c->xo = x.xo && x.xo <= KICK_XO_N;
         if (c->xo) {
@@ -832,7 +849,9 @@ BRK_COLD void kick_init(void)
     kv.t = 0u;
     kv.pl = kv.gend = kv.fenv = 1.0f;
     kv.f1 = kv.f2 = 0.0f;
+#if !KICK_LEAN
     kv2 = kv;                            /* (STACK's attack: the same, silent) */
+#endif
     ks_last = 0.0f;
     ks_on = 0u;
     hits_seen = p_hits;
@@ -851,6 +870,13 @@ static inline float kk_tick(const kc_t *c, const kc_t *c2)
 {
     uint32_t t = kv.t;
     float b = kv_tick(&kv, c), a, x;
+#if KICK_LEAN
+    (void)c2;
+    (void)t;
+    (void)a;
+    (void)x;
+    return p_solo == 1u ? 0.0f : b;
+#else
     if (!st_on || t > c->x1 || kv2.t != t)   /* (past the hand-over, or not hit with the kick: STACK came on since) */
         return p_solo == 1u ? 0.0f : b;
     kv2.pm = kv.pm;
@@ -859,6 +885,7 @@ static inline float kk_tick(const kc_t *c, const kc_t *c2)
     if (t == c->x1)                      /* (handed over: its voice left, nothing to fade in at the next hit) */
         kv2.last = kv2.declick = 0.0f;
     return (p_solo == 2u ? 0.0f : a * (1.0f - x)) + (p_solo == 1u ? 0.0f : b * x);
+#endif
 }
 void kick_render(float *out, uint32_t n, const uint16_t *at, uint32_t nat)
 {
@@ -871,8 +898,10 @@ void kick_render(float *out, uint32_t n, const uint16_t *at, uint32_t nat)
         hits_seen = p_hits;
         kv_hit(&kv);
         kv.pm = kv.pm_t = 1.0f;
+#if !KICK_LEAN
         if (st_on)
             kv_hit(&kv2);
+#endif
     } else if (!nat && kv.env[KL_SUB] < 3e-5f && kv.env[KL_PUNCH] < 3e-5f && kv.env[KL_GRIT] < 3e-5f &&
                kv.env[KL_CLICK] < 3e-5f && brk_absf(kv.declick) < 1e-5f && kv.rlvl < 1e-4f &&
                (p_rbl <= 0.0f || kv.rb_t >= (uint32_t)p_spb)) {   /* (TEST: and no REVERSE BASS to come) */   /* (and the rumble
@@ -884,6 +913,7 @@ void kick_render(float *out, uint32_t n, const uint16_t *at, uint32_t nat)
         return;
     }
     kc_make(&k, &c, p_syn, &lab);
+#if !KICK_LEAN
     if (st_on) {                         /* (the attack's settings: no rumble, reverse bass or clean sub of its own) */
         kick_t ak = *(const kick_t *)&p_ak;
         kick_lab_t al = *(const kick_lab_t *)&p_alab;
@@ -893,6 +923,7 @@ void kick_render(float *out, uint32_t n, const uint16_t *at, uint32_t nat)
         c2.g_len = 0u;
         c2.vol = c.vol;                  /* (at the kick's volume) */
     } else
+#endif
         c2 = c;
     if (ks_sp && !ks_on) {               /* the vinyl begins: from the kick as it is */
         ks_a = ks_b = ks_last;
@@ -905,8 +936,10 @@ void kick_render(float *out, uint32_t n, const uint16_t *at, uint32_t nat)
         while (j < nat && at[j] <= i) {  /* the steps' kicks, on their samples */
             float np = ks_pm ? ks_pm[j] : 1.0f;
             kv_hit(&kv);
+#if !KICK_LEAN
             if (st_on)
                 kv_hit(&kv2);
+#endif
             kv.pm_t = np;                /* (crossbreed: this step's note; TEST: GLIDE, slid to from the last) */
             if (gk >= 1.0f)
                 kv.pm = np;
@@ -1039,6 +1072,7 @@ BRK_COLD void kick_wave(const kick_t *k, int8_t *px, uint32_t n, uint32_t ms, ui
     }
 }
 
+#if !KICK_LEAN
 /* LOAF BREAKER (0.9.83, FLEXOR: "il faut vraiment optimiser tout ça à tout prix, que ce soit pour les knobs tournés
  * qui changent des settings ou les onglets"): the KICK menu's picture, ~22,000 ticks of the kick (17 M instructions on
  * a computer: on the FM-1 a whole frame lost to it at each change), worked out a slice at a time between the main
@@ -1124,6 +1158,7 @@ BRK_COLD int kick_pic_step(uint32_t ticks)   /* 1: done (or nothing begun) */
     }
     return !kp.on;
 }
+#endif
 
 /* the built-in kicks: per layer level, pitch, decay, tone; then intensity */
 static const float PRESET[KICK_PRESETS][KICK_LAYERS * 4 + 1] = {
