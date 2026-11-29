@@ -194,8 +194,9 @@ static void changed(void)
 enum { LANE_KICK, LANE_SNARE, LANE_HAT, NLANES };
 typedef struct {
     uint8_t st[PAT_STEPS][4];            /* per step: slice + 2 (0 off, 1 follow the loop, 2.. slice 1..), pitch
-                                          * (int8), flags (bit 0 reverse, bits 1-2 ratchet - 1), a pad held there
-                                          * (REC: PAD_* + 1, 0 none; BREAK KAP FM-1) */
+                                          * (int8), flags (bit 0 reverse, bits 1-2 ratchet - 1; BREAK KAP FM-1: bits
+                                          * 3-5 the pads' bits 8-10, bit 7 set: the pads are a mask), the pads held
+                                          * there (REC: bits 0-7; with bit 7 of flags clear, one pad, PAD_* + 1) */
     uint16_t lane[NLANES];               /* bit n: the drum hits on step n of each bar */
     uint16_t rsv;
 } pat_t;                                 /* 136 bytes */
@@ -221,6 +222,18 @@ static void pat_defaults(void)
         p->rsv = 0u;
     }
 }
+static uint32_t step_pads(const uint8_t *b)   /* a step's pads REC wrote (bit PAD_*) */
+{
+    if (b[2] & 0x80u)
+        return b[3] | ((uint32_t)(b[2] >> 3) & 7u) << 8;
+    return b[3] >= 1u && b[3] <= BRK_NPADS ? 1u << (b[3] - 1u) : 0u;   /* (one pad: 29 Nov 2026's first REC) */
+}
+static void step_pads_put(uint8_t *b, uint32_t m)
+{
+    m &= (1u << BRK_NPADS) - 1u;
+    b[3] = (uint8_t)m;
+    b[2] = (uint8_t)((b[2] & 7u) | ((m >> 8) & 7u) << 3 | (m ? 0x80u : 0u));
+}
 static void pat_step_out(uint32_t k)     /* step k of the pattern playing, to the engine */
 {
     const uint8_t *b = pats.p[set.pattern % NPAT].st[k];
@@ -231,8 +244,7 @@ static void pat_step_out(uint32_t k)     /* step k of the pattern playing, to th
     s.flags = (uint8_t)(b[2] & 1u ? STEP_REVERSE : 0u);
     s.ratchet = (uint8_t)(((b[2] >> 1) & 3u) + 1u);
     s.prob = 100u;
-    s.pad = b[3] <= BRK_NPADS ? b[3] : 0u;   /* a pad REC wrote here (PAD_* + 1) */
-    s.rsv = 0u;
+    s.pads = (uint16_t)step_pads(b);    /* the pads REC wrote here */
     brk_step_set(k, &s);
 }
 static void pat_lanes_out(void)
@@ -257,7 +269,8 @@ static void pat_read_back(void)          /* the engine's steps into the pattern 
         brk_step_get(k, &s);
         b[0] = (uint8_t)(!s.on ? 0u : s.slice >= 0 ? (uint32_t)s.slice + 2u : 1u);
         b[1] = (uint8_t)s.pitch;
-        b[2] = (uint8_t)((s.flags & STEP_REVERSE ? 1u : 0u) | ((uint32_t)(s.ratchet ? s.ratchet - 1u : 0u) & 3u) << 1);
+        b[2] = (uint8_t)((b[2] & 0xF8u) | (s.flags & STEP_REVERSE ? 1u : 0u) |
+                         ((uint32_t)(s.ratchet ? s.ratchet - 1u : 0u) & 3u) << 1);   /* (the pads' bits kept) */
     }
 }
 

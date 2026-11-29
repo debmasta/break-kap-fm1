@@ -451,11 +451,9 @@ static void key_snap(const brk_break_t *b, int32_t s)
 
 static uint32_t pat_pads(void)           /* the pattern's own pad on the step playing (REC wrote it) */
 {
-    uint32_t r;
     if (step < 0)
         return 0u;
-    r = pat[(uint32_t)step % BRK_MAX_STEPS].pad;
-    return r >= 1u && r <= BRK_NPADS ? 1u << (r - 1u) : 0u;
+    return pat[(uint32_t)step % BRK_MAX_STEPS].pads & ((1u << BRK_NPADS) - 1u);
 }
 
 static void on_step(const brk_break_t *b)

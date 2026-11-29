@@ -62,6 +62,7 @@ static struct {
     int8_t zpad;                         /* ZOOM (pads.c): the pad it shows (-1: drawn fresh next time) */
     uint8_t zk;                          /* the knob it shows: the one turned last (K1-K4, 0..3) */
     uint32_t zsig;                       /* its title and value as drawn (they change: drawn again) */
+    uint16_t erase;                      /* REC: the black keys pressed with SEL, held (their pads erased: seq.c) */
 } ui;
 /* the white keys play slices (or, on the SEQ, KICK and SNARE / HAT pages, steps) */
 static void page_say(void);              /* the header: the page's button and part, as its tabs (main.c) */

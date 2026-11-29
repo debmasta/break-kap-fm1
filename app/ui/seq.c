@@ -75,15 +75,18 @@ static uint32_t rec_at(uint32_t len, int bar)
         k = 0;
     return ((uint32_t)k + (st.phase > 0.5f ? 1u : 0u)) % len;
 }
-/* REC (BREAK KAP FM-1): a black key held while it plays is written on each step it is held over (the last pressed,
- * if several), and the pattern then holds that pad on those steps; SEL + REC clears them with the rest */
-static void rec_pad(int pad)
+/* REC (BREAK KAP FM-1): the black keys held while it plays are added on each step they are held over, layer on
+ * layer (REC stays on: the pattern plays what it holds while the next is added); a black key pressed with SEL held
+ * erases its pad from the steps it is held over instead (it doesn't sound). SEL + REC clears them with the rest */
+static void rec_pads(uint32_t add, uint32_t erase)
 {
-    uint32_t k = rec_at(pat_len(), 0);
+    uint32_t k = rec_at(pat_len(), 0), m, n;
     uint8_t *b = pat_now()->st[k];
-    if (b[3] == (uint8_t)(pad + 1))
+    m = step_pads(b);
+    n = (m | add) & ~erase;
+    if (n == m)
         return;
-    b[3] = (uint8_t)(pad + 1);
+    step_pads_put(b, n);
     pat_step_out(k);
     set_dirty = 1u;
 }
@@ -229,7 +232,7 @@ static void seq_turn(int i, int32_t d)
     else if (i == 1)
         b[1] = (uint8_t)(int8_t)clamp((int8_t)b[1] + d, -12, 12);
     else if (i == 2)
-        b[2] = (uint8_t)((b[2] & 1u) | (uint32_t)clamp((int32_t)((b[2] >> 1) & 3u) + (d > 0 ? 1 : -1), 0, 3) << 1);
+        b[2] = (uint8_t)((b[2] & ~6u) | (uint32_t)clamp((int32_t)((b[2] >> 1) & 3u) + (d > 0 ? 1 : -1), 0, 3) << 1);
     else
         b[2] = (uint8_t)((b[2] & ~1u) | (d > 0 ? 1u : 0u));
     pat_step_out(ui.seq_step % PAT_STEPS);

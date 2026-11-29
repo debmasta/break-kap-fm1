@@ -272,18 +272,26 @@ static void input(void)
                 }
     }
     for (i = 0; i < 11u; i++) {          /* black keys: the pads, held; the last one pressed has the screen (ARP: its own) */
-        if (kdn >> BK[i] & 1u && ui.page != PG_ARP) {
+        if (kdn >> BK[i] & 1u && ui.page != PG_ARP && btn & 1u << B_SEL && ui.rec) {
+            ui.erase |= (uint16_t)(1u << i);   /* SEL + a black key with REC: its pad erased where it is held */
+            ui.tap_combo = 1u;           /* (not a tap) */
+            app_say("ERASE", PAD_TITLE[i]);
+        } else if (kdn >> BK[i] & 1u && ui.page != PG_ARP) {
             brk_pad((int)i, 1);
             ui.pad_focus = (int8_t)i;
             ui.pad_since = now;
         }
-        if (kup >> BK[i] & 1u)
-            brk_pad((int)i, 0);
+        if (kup >> BK[i] & 1u) {
+            if (ui.erase >> i & 1u)
+                ui.erase &= (uint16_t)~(1u << i);
+            else
+                brk_pad((int)i, 0);
+        }
     }
     if (ui.pad_focus >= 0 && !(keys >> BK[ui.pad_focus] & 1u)) {   /* let go: another pad still held, or none */
         ui.pad_focus = -1;
         for (i = 0; i < 11u; i++)
-            if (keys >> BK[i] & 1u && ui.page != PG_ARP)
+            if (keys >> BK[i] & 1u && ui.page != PG_ARP && !(ui.erase >> i & 1u))
                 ui.pad_focus = (int8_t)i;
     }
     if (bdn & 1u << B_PLAY) {
@@ -993,8 +1001,13 @@ void app_frame(void)
     uint32_t now = plat_ms(), hdr;
     input();
     break_poll();
-    if (ui.rec && ui.pad_focus >= 0 && playing_now())
-        rec_pad(ui.pad_focus);           /* REC: the black key held, on the step playing (seq.c) */
+    if (ui.rec && playing_now()) {       /* REC: the black keys held onto the step playing, or erased (seq.c) */
+        uint32_t held = 0u, i;
+        for (i = 0; i < BRK_NPADS; i++)
+            held |= (ui.keys >> BK[i] & 1u) << i;
+        if (held)
+            rec_pads(held & ~(uint32_t)ui.erase, ui.erase);
+    }
     speak(now);                          /* (the screen reader: what this frame's input changed) */
     if (ui.touched)                      /* (the time itself: "now | 1" was a millisecond ahead half the time, and
                                           * now - idle_t then wrapped round to the demo at once) */
@@ -1425,7 +1438,7 @@ int app_expect(const char *what, int *got)
     v[17] = (int)(set.pads.roll_pitch * 10.0f + (set.pads.roll_pitch < 0.0f ? -0.5f : 0.5f));
     v[18] = 0;                           /* the steps of the pattern playing with a pad REC wrote */
     for (i = 0; i < PAT_STEPS; i++)
-        v[18] += pat_now()->st[i][3] != 0u;
+        v[18] += step_pads(pat_now()->st[i]) != 0u;
     v[19] = FXPG;
     v[20] = set.mbc[ui.fx_focus & 3u].solo;
     v[21] = (int)(brk_mb_thr_db(set.mbc[ui.fx_focus & 3u].thr[MB_LOW]) - 0.5f);   /* whole dB */

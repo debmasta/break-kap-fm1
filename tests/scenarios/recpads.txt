@@ -1,4 +1,5 @@
-# BREAK KAP FM-1: REC writes the black keys held into the pattern, which then holds them on those steps
+# BREAK KAP FM-1: REC writes the black keys held into the pattern, layer on layer with REC left on; the pattern then
+# holds them on those steps; SEL + a black key erases its pad where it is held
 #   app/build/host/choppah_host tests/scenarios/recpads.txt app/build/scenarios
 wait 2600
 tap PLAY
@@ -9,12 +10,24 @@ expect pat_pads 0
 key b6 down
 wait 400
 key b6 up
-wait 100
-tap REC
-wait 100
+wait 400
 expect pat_pads 6
-wait 2450
-expect pads 64
-shot rp_after.png
-wait 1400
+key b7 down
+wait 300
+key b7 up
+wait 100
+expect pat_pads 11
+wait 1500
+shot rp_layer.png
+press SEL
+key b6 down
+wait 600
+key b6 up
+release SEL
+wait 100
+expect pat_pads 5
+tap REC
+wait 2950
+expect pads 128
+wait 600
 expect pads 0
