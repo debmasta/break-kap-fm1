@@ -327,7 +327,7 @@ static void input(void)
         global_part(ui.page == PG_GLOBAL ? (ui.gpage + 1u) % GPARTS : 0u);
     if (bdn & 1u << B_EDIT) {            /* EDIT: the drums' sounds, the one edited last; again, the next drum */
         if (ui.page == PG_KICK || ui.page == PG_PERC)
-            ui.einst = (uint8_t)((ui.einst + 1u) % 3u);
+            ui.einst = (uint8_t)((ui.einst + 1u) % NLANES);   /* (KICK SNARE HAT CLAP) */
         edit_open();
     }
     if (bdn & 1u << B_LFO) {             /* LFO: the MIXER (the break, the kick, FX main, FX overlay); again, groove */
@@ -520,15 +520,16 @@ static void input(void)
         else if (k == EN_PRESET && (ui.page == PG_FX || ui.page == PG_ARP))
             fx_type_turn(d);             /* the focused slot's effect (ARP: the shown key's) */
         else if (k == EN_PRESET && ui.page == PG_PERC) {   /* a built-in snare or hat */
-            uint8_t *pr = &ui.ppreset[ui.pvoice % PERC_VOICES];
+            uint8_t *pr = &ui.ppreset[ui.pvoice % NDRUMV];
             *pr = (uint8_t)((*pr + (d > 0 ? 1u : PERC_PRESETS - 1u)) % PERC_PRESETS);
-            perc_preset(&set.perc.v[ui.pvoice % PERC_VOICES], ui.pvoice, *pr);
-            app_say(PERC_VOICE_NAME[ui.pvoice % PERC_VOICES], PERC_PRESET_NAME[ui.pvoice % PERC_VOICES][*pr]);
+            perc_preset(pv_of(ui.pvoice), ui.pvoice % NDRUMV, *pr);
+            app_say(PERC_VOICE_NAME[ui.pvoice % NDRUMV], PERC_PRESET_NAME[ui.pvoice % NDRUMV][*pr]);
             ui.redraw |= RG_BLOCKS | RG_FOOT;
             changed();
         } else if (k == EN_PRESET && ui.page == PG_KICK) {   /* a built-in kick (its volume kept) */
             ui.kpreset = (uint8_t)((ui.kpreset + (d > 0 ? 1u : KICK_PRESETS_ON - 1u)) % KICK_PRESETS_ON);
-            kick_preset(&set.kick, KICK_PRESET_ORD[ui.kpreset]);   /* (LOAF BREAKER's eleven, in its order) */
+            kick_preset(&set.kick, KICK_PRESET_ORD[ui.kpreset]);   /* (LOAF BREAKER's eleven, in its order, */
+            kick_extra(KICK_PRESET_ORD[ui.kpreset]);   /* with their SYNTH and KICK LAB) */
             app_say("KICK", KICK_PRESET_NAME[KICK_PRESET_ORD[ui.kpreset]]);
             ui.redraw |= RG_BLOCKS | RG_FOOT;
             changed();
@@ -667,7 +668,7 @@ static int32_t tab(int32_t x, const char *s, int on)
 /* the pages' buttons as printed, GLOBAL's parts, SEQ's lanes: for the tabs and the header (page_say) */
 static const char *const BTN[NPAGES] = {"HOME", "HOME", "FX", "GLO", "EDIT", "LFO", "SEQ", "EDIT", "ENV", "ARP"};
 static const char *const GPART[GPARTS] = {"MIDI", "PITCH", "BT AUDIO", "CHANNEL"};
-static const char *const SEQL[NSEQL] = {"1-16", "17-32", "KICK", "SNARE", "HAT"};
+static const char *const SEQL[NSEQL] = {"1-16", "17-32", "KICK", "SNARE", "HAT", "CLAP"};
 static void draw_tabs(void)
 {
     uint32_t i;
@@ -710,8 +711,8 @@ static void draw_tabs(void)
             text_cat(part, fx_part_name());
         }
     } else {                             /* EDIT: the drum, and its part */
-        for (i = 0; i < 3u; i++)
-            x = tab(x, LANE_NAME[i], i == ui.einst);   /* (KICK SNARE HAT) */
+        for (i = 0; i < NLANES; i++)
+            x = tab(x, LANE_NAME[i], i == ui.einst);   /* (KICK SNARE HAT CLAP) */
         if (ui.page == PG_KICK)
             kick_part_name(kick_part(), part);
         else
@@ -764,7 +765,7 @@ static void page_say(void)
         kick_part_name(kick_part(), t);
         break;
     default:
-        text_cat(t, PERC_VOICE_NAME[ui.pvoice % PERC_VOICES]);
+        text_cat(t, PERC_VOICE_NAME[ui.pvoice % NDRUMV]);
         text_cat(t, ui.ppage ? " SHAPE" : " SOUND");
         break;
     }
@@ -844,7 +845,7 @@ static const char *foot_knob(uint32_t i, char *t)
     else if (ui.page == PG_KICK)
         name = kick_knob_name((int)i);
     else if (ui.page == PG_PERC)
-        name = PERC_KNOB[ui.pvoice % PERC_VOICES][ui.ppage][i];
+        name = PERC_KNOB[ui.pvoice % NDRUMV][ui.ppage][i];
     else if (ui.page == PG_SEQ && ui.seq_lane >= SL_KICK)
         name = KN_LANE[i];
     knob_value((int)i, t);
@@ -957,8 +958,8 @@ static void speak(uint32_t now)
     uint32_t ctx, play = (uint32_t)playing_now();
     if (ann_on() && !ui.intro) {
         ctx = ui.page | ui.gpage << 4 | ui.mpage << 6 | ui.seq_lane << 7 | ui.fx_focus << 10 | (uint32_t)FXPG << 13 |
-              pfx_sel << 15 | ui.einst << 19 | ui.ppage << 21 | (uint32_t)kick_part() << 22 | ui.help << 26 |
-              ui.key_layer << 27;
+              pfx_sel << 15 | ui.einst << 19 | ui.ppage << 21 | ui.help << 26 | ui.key_layer << 27;
+        ctx = ctx * 37u + kick_part();   /* (17 parts: their own) */
         ctx = ctx * 31u + (uint32_t)(ui.shown + 1);
         if (ann_where()) {
             screen_text(1);

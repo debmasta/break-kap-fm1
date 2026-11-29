@@ -4,20 +4,25 @@
 
 /* ---- the KICK page (PRD K-*): EDIT opens it, EDIT again the next sub-page. The white keys are the kick's 16
  * steps, ALGORITHM the layer, PRESETS the built-in kicks, SEL + EDIT through the FX chain or around it */
-enum { KP_MIX, KP_LAYER, KP_FX, KP_MACRO, KP_OUT, KPAGES };
-static const char *const KPAGE_NAME[KPAGES] = {"MIX", "LAYER", "LAYER FX", "MACRO", "OUT"};
+/* BREAK KAP FM-1 (29 Nov 2026): LOAF BREAKER's kick settings after MACRO: DISTO (its TERROR), DISTO +, SCREAM (its
+ * TERROR 2), SYNTH, SYNTH +, LAB, LAB + (its KICK LAB) */
+enum { KP_MIX, KP_LAYER, KP_FX, KP_MACRO, KP_DISTO, KP_DISTO2, KP_SCREAM, KP_SYNTH, KP_SYNTH2, KP_LAB, KP_LAB2, KP_OUT,
+       KPAGES };
+static const char *const KPAGE_NAME[KPAGES] = {"MIX", "LAYER", "LAYER FX", "MACRO", "DISTO", "DISTO +", "SCREAM",
+                                               "SYNTH", "SYNTH +", "LAB", "LAB +", "OUT"};
 /* the kick's parts in a row, as ALGORITHM turns through them: MIX, SUB, SUB FX, PUNCH, PUNCH FX, GRIT, GRIT FX,
- * CLICK, CLICK FX, MACRO, OUT (each a sub-page, and for a layer its layer) */
-#define KPARTS (3u + 2u * KICK_LAYERS)
+ * CLICK, CLICK FX, then MACRO .. OUT (each a sub-page, and for a layer its layer) */
+#define KP_TAIL0 (1u + 2u * KICK_LAYERS)   /* MACRO's part */
+#define KPARTS (KP_TAIL0 + KP_OUT - KP_MACRO + 1u)
 static uint32_t kick_part(void)
 {
-    return ui.kpage == KP_MIX ? 0u : ui.kpage == KP_MACRO ? KPARTS - 2u : ui.kpage == KP_OUT ? KPARTS - 1u
+    return ui.kpage == KP_MIX ? 0u : ui.kpage >= KP_MACRO ? KP_TAIL0 + ui.kpage - KP_MACRO
            : 1u + ui.klayer * 2u + (ui.kpage == KP_FX ? 1u : 0u);
 }
 static void kick_part_name(uint32_t p, char *t)
 {
-    if (p == 0u || p >= KPARTS - 2u) {
-        text_cat(t, KPAGE_NAME[p == 0u ? KP_MIX : p == KPARTS - 2u ? KP_MACRO : KP_OUT]);
+    if (p == 0u || p >= KP_TAIL0) {
+        text_cat(t, KPAGE_NAME[p == 0u ? KP_MIX : KP_MACRO + (p - KP_TAIL0) % (KP_OUT - KP_MACRO + 1u)]);
         return;
     }
     text_cat(t, KICK_LAYER_NAME[(p - 1u) / 2u]);
@@ -29,10 +34,8 @@ static void kick_part_set(uint32_t p)
 {
     if (p == 0u)
         ui.kpage = KP_MIX;
-    else if (p == KPARTS - 2u)
-        ui.kpage = KP_MACRO;
-    else if (p == KPARTS - 1u)
-        ui.kpage = KP_OUT;
+    else if (p >= KP_TAIL0)
+        ui.kpage = (uint8_t)(KP_MACRO + (p - KP_TAIL0) % (KP_OUT - KP_MACRO + 1u));
     else {
         ui.kpage = (p - 1u) & 1u ? KP_FX : KP_LAYER;
         ui.klayer = (uint8_t)((p - 1u) / 2u);
@@ -43,7 +46,103 @@ static const char *const KN_KICK[KPAGES][4] = {{"SUB", "PUNCH", "GRIT", "CLICK"}
                                                {"LEVEL", "PITCH", "DECAY", "TONE"},
                                                {"EFFECT", "", "", "WET"},
                                                {"SUB", "PUNCH", "GRIT", "INTENSITY"},
+                                               {"AMOUNT", "TYPE", "DRIVE", "SCREECH"},
+                                               {"SUB", "FIZZ", "SUSTAIN", "TAIL"},
+                                               {"AMOUNT", "SUB", "SCREAM", "PUSH"},
+                                               {"DROP", "TIME", "SHAPE", "HOLD"},
+                                               {"RUMBLE", "LENGTH", "ASYM", "TUNE"},
+                                               {"TAIL", "NOTE", "END", "DRIVE"},
+                                               {"CURVE", "FILTER", "F TIME", "AMOUNT"},
                                                {"VOLUME", "", "", ""}};
+/* LOAF BREAKER's settings on those pages: where each lives, its range (-50..50 signed, 0..n) */
+static const char *const KT_TYPE_NAME[KICK_T_TYPES] = {"FOLD", "CLIP", "CRUSH", "RECT", "TUBE", "HALF", "SINE",
+                                                      "WRAP", "FUZZ"};
+static const char *const KTM_NAME[KTM_N] = {"CLASSIC", "CLEAN", "SPLIT", "DIRTY", "CHOP"};
+static const char *const KCURVE_NAME[3] = {"EXP", "LINEAR", "SNAP"};
+static uint8_t *kx_byte(int i, int32_t *lo, int32_t *hi)   /* the page's knob i: its byte, its range */
+{
+    kick_t *k = &set.kick;
+    kick_lab_t *l = &set.klab;
+    static const uint8_t SYN[2][4] = {{KS_DROP, KS_TIME, KS_SHAPE, KS_HOLD}, {KS_RUMBLE, KS_RTIME, KS_ASYM, KS_TUNE}};
+    *lo = -50;
+    *hi = 50;
+    switch (ui.kpage) {
+    case KP_DISTO:
+        *lo = 0;
+        *hi = i == 1 ? (int32_t)KICK_T_TYPES - 1 : 100;
+        if (i == 2) {
+            *lo = -50;
+            *hi = 50;
+        }
+        return i == 0 ? &KICK_TERROR(k) : i == 1 ? &KICK_T_TYPE(k) : i == 2 ? &KICK_T_DRIVE(k) : &KICK_T_SCREECH(k);
+    case KP_DISTO2:
+        return i == 0 ? &KICK_T_SUB(k) : i == 1 ? &KICK_T_FIZZ(k) : i == 2 ? &KICK_T_SUS(k) : &KICK_T_TAIL(k);
+    case KP_SCREAM:
+        if (i == 0) {
+            *lo = 0;
+            *hi = 100;
+        }
+        return i == 0 ? &KICK_TERROR2(k) : i == 1 ? &KICK_T2_SUB(k) : i == 2 ? &KICK_T2_SCREAM(k) : &KICK_T2_PUSH(k);
+    case KP_SYNTH:
+    case KP_SYNTH2:
+        return (uint8_t *)&set.ksyn[SYN[ui.kpage - KP_SYNTH][i & 3]];
+    case KP_LAB:
+        *lo = 0;
+        *hi = i == 0 ? KTM_N - 1 : i == 1 ? 24 : i == 2 ? (int32_t)KICK_END_MAX : 100;
+        return i == 0 ? &l->mode : i == 1 ? &l->note : i == 2 ? &l->end : &l->drive;
+    default:                             /* LAB + */
+        *lo = 0;
+        *hi = i == 0 ? 2 : 100;
+        return i == 0 ? &l->curve : i == 1 ? &l->filt : i == 2 ? &l->ftime : &l->amt;
+    }
+}
+static uint32_t kx_len(const char *t)
+{
+    uint32_t n = 0u;
+    while (t[n])
+        n++;
+    return n;
+}
+static int32_t kx_get(int i)             /* its value (signed where the range is) */
+{
+    int32_t lo, hi;
+    uint8_t *b = kx_byte(i, &lo, &hi);
+    return lo < 0 ? (int32_t)(int8_t)*b : (int32_t)*b;
+}
+static void kx_text(int i, char *t)
+{
+    int32_t v = kx_get(i);
+    static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    if (ui.kpage == KP_DISTO && i == 1)
+        text_cat(t, KT_TYPE_NAME[(uint32_t)v % KICK_T_TYPES]);
+    else if (ui.kpage == KP_LAB && i == 0)
+        text_cat(t, KTM_NAME[(uint32_t)v % KTM_N]);
+    else if (ui.kpage == KP_LAB && i == 1) {
+        if (!v)
+            text_cat(t, "FREE");
+        else {                           /* MIDI 22 + n: A#0 .. A2 */
+            text_cat(t, NN[(uint32_t)(22 + v) % 12u]);
+            int_text((22 + v) / 12 - 1, t + kx_len(t));
+        }
+    } else if (ui.kpage == KP_LAB && i == 2) {
+        if (!v)
+            text_cat(t, "OFF");
+        else {
+            int_text((int32_t)(kick_lab_ms(KLM_END, (uint32_t)v) + 0.5f), t);
+            text_cat(t, " MS");
+        }
+    } else if (ui.kpage == KP_LAB2 && i == 0)
+        text_cat(t, KCURVE_NAME[(uint32_t)v % 3u]);
+    else if ((ui.kpage == KP_DISTO || ui.kpage == KP_SCREAM) && i == 0 && !v)
+        text_cat(t, "OFF");
+    else {
+        int32_t lo, hi;
+        (void)kx_byte(i, &lo, &hi);
+        if (lo < 0 && v > 0)
+            text_cat(t, "+");
+        int_text(v, t + kx_len(t));
+    }
+}
 static const char *const KFX_PARAM[KICK_FX][2] = {{"", ""}, {"GAIN", "TONE"}, {"BITS", "RATE"},
                                                   {"CUTOFF", "RESO"}, {"FREQ", ""}};
 /* the macros: each moves a few of the sound's settings together */
@@ -110,9 +209,12 @@ static void kick_value(int i, char *t)
     case KP_MACRO:
         pct_text(i == 3 ? k->intensity : kick_macro_value(i), t);
         break;
-    default:
+    case KP_OUT:
         if (i == 0)
             pct_text(k->volume, t);
+        break;
+    default:
+        kx_text(i, t);
         break;
     }
 }
@@ -149,12 +251,19 @@ static void kick_knob_turn(int i, int32_t d)
                 *kick_macro(i, j) = knob_f(*kick_macro(i, j), d, 0.02f, 0.0f, 1.0f);
         }
         break;
-    default:
+    case KP_OUT:
         if (i == 0)
             k->volume = knob_f(k->volume, d, 0.02f, 0.0f, 1.0f);
         else
             return;
         break;
+    default: {                           /* LOAF BREAKER's: a step a detent (fast turns, more) */
+        int32_t lo, hi, v = kx_get(i), s = d > 2 || d < -2 ? d * 2 : d;
+        uint8_t *b = kx_byte(i, &lo, &hi);
+        v = clamp(v + s, lo, hi);
+        *b = (uint8_t)(int8_t)v;
+        break;
+    }
     }
     kick_value(i, t);
     if (ui.kpage == KP_LAYER || (ui.kpage == KP_FX && i)) {   /* "GRIT  DECAY 240 MS" */
@@ -175,9 +284,9 @@ static void kick_knob_turn(int i, int32_t d)
 
 /* EDIT's lower strip: the three drums side by side, each its own waveform (one hit, worked out again when its sound
  * changes), the one edited outlined, lit on its hits */
-#define DW 66u                           /* a drum's waveform: its columns */
-static uint8_t drum_px[3][DW];
-static uint32_t drum_sig[3] = {1u, 1u, 1u};
+#define DW 48u                           /* a drum's waveform: its columns (four drums: KICK SNARE HAT CLAP) */
+static uint8_t drum_px[NLANES][DW];
+static uint32_t drum_sig[NLANES] = {1u, 1u, 1u, 1u};
 static uint32_t sig_of(const void *p, uint32_t n)
 {
     uint32_t i, h = 2166136261u;
@@ -188,14 +297,15 @@ static uint32_t sig_of(const void *p, uint32_t n)
 static void draw_drums(const brk_status_t *st)
 {
     uint32_t i, c;
-    for (i = 0; i < 3u; i++) {
-        uint32_t sig = i ? sig_of(&set.perc.v[i - 1u], sizeof set.perc.v[0]) : sig_of(&set.kick, sizeof set.kick);
+    for (i = 0; i < NLANES; i++) {
+        uint32_t sig = i ? sig_of(pv_of(i - 1u), sizeof set.perc.v[0]) : sig_of(&set.kick, sizeof set.kick) ^
+                                            sig_of(set.ksyn, KS_N) * 3u ^ sig_of(&set.klab, sizeof set.klab) * 7u;
         if (sig != drum_sig[i]) {        /* its hit again, over a window that fits its decay, as tall as the box */
             uint32_t pk = 0u;
             drum_sig[i] = sig;
             if (i) {
-                float d = perc_decay_ms(i - 1u, set.perc.v[i - 1u].decay) * 1.4f;
-                perc_shape(i - 1u, &set.perc.v[i - 1u], drum_px[i], DW, (uint32_t)brk_clampf(d, 60.0f, 900.0f), 120u);
+                float d = perc_decay_ms(i - 1u, pv_of(i - 1u)->decay) * 1.4f;
+                perc_shape(i - 1u, pv_of(i - 1u), drum_px[i], DW, (uint32_t)brk_clampf(d, 60.0f, 900.0f), 120u);
             } else
                 kick_shape(&set.kick, drum_px[0], DW, 600u, 120u);
             for (c = 0; c < DW; c++)
@@ -205,17 +315,17 @@ static void draw_drums(const brk_status_t *st)
         }
     }
     cv_begin(240, 52, C_BLACK);
-    for (i = 0; i < 3u; i++) {
-        int32_t x = 2 + (int32_t)i * 80;
+    for (i = 0; i < NLANES; i++) {
+        int32_t x = 2 + (int32_t)i * 60;
         int sel = i == ui.einst, hit = st->playing && st->bar16 >= 0 && (lane_now[i] >> st->bar16 & 1u);
         uint16_t ink = hit ? C_BLACK : sel ? C_HI : C_GRAY;
-        cv_rect(x, 2, 76, 48, sel ? C_WHITE : C_LINE);
-        cv_rect(x + 1, 3, 74, 46, hit ? C_BLOCK_HI : C_BLACK);
-        cv_text(x + 5, 4, &FONT_T, LANE_NAME[i], hit ? C_BLACK : sel ? C_HI : C_GRAY);   /* (seq.c: KICK SNARE HAT) */
-        cv_rect(x + 5, 33, DW, 1, hit ? C_BLACK : C_LINE);   /* the centre line, the hit mirrored about it */
+        cv_rect(x, 2, 56, 48, sel ? C_WHITE : C_LINE);
+        cv_rect(x + 1, 3, 54, 46, hit ? C_BLOCK_HI : C_BLACK);
+        cv_text(x + 4, 4, &FONT_T, LANE_NAME[i], hit ? C_BLACK : sel ? C_HI : C_GRAY);   /* (seq.c: KICK SNARE HAT CLAP) */
+        cv_rect(x + 4, 33, DW, 1, hit ? C_BLACK : C_LINE);   /* the centre line, the hit mirrored about it */
         for (c = 0; c < DW; c++)
             if (drum_px[i][c])
-                cv_rect(x + 5 + (int32_t)c, 33 - drum_px[i][c] / 2, 1, drum_px[i][c] | 1, ink);
+                cv_rect(x + 4 + (int32_t)c, 33 - drum_px[i][c] / 2, 1, drum_px[i][c] | 1, ink);
     }
     cv_blit(0, 140);
 }
@@ -235,8 +345,13 @@ static float kick_knob_f(int i)          /* the part's knob i, 0..1 (as its bar)
         return i == 0 ? (float)l->fx / (float)(KICK_FX - 1) : i == 1 ? l->fa : i == 2 ? l->fb : l->wet;
     case KP_MACRO:
         return i == 3 ? k->intensity : kick_macro_value(i);
-    default:
+    case KP_OUT:
         return i == 0 ? k->volume : 0.0f;
+    default: {
+        int32_t lo, hi;
+        (void)kx_byte(i, &lo, &hi);
+        return (float)(kx_get(i) - lo) / (float)(hi - lo);
+    }
     }
 }
 static void draw_kick(const brk_status_t *st)

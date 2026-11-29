@@ -2,9 +2,11 @@
 /* CHOPPAH: the pattern sequencer (SEQ), the drum lanes and REC. (Part of app.c's unity: included there in order.) */
 
 /* ---- the pattern sequencer (SEQ) and the drum lanes: the white keys on the SEQ, KICK and SNARE / HAT pages, REC */
-enum { SL_BREAK1, SL_BREAK2, SL_KICK, SL_SNARE, SL_HAT, NSEQL };
-static const char *const SEQ_LANE_NAME[NSEQL] = {"STEPS 1-16", "STEPS 17-32", "KICK", "SNARE", "HAT"};
-static const char *const LANE_NAME[NLANES] = {"KICK", "SNARE", "HAT"};
+enum { SL_BREAK1, SL_BREAK2, SL_KICK, SL_SNARE, SL_HAT, SL_CLAP, NSEQL };
+static const char *const SEQ_LANE_NAME[NSEQL] = {"STEPS 1-16", "STEPS 17-32", "KICK", "SNARE", "HAT", "CLAP"};
+static const char *const LANE_NAME[NLANES] = {"KICK", "SNARE", "HAT", "CLAP"};
+#define NDRUMV 3u                        /* the drums' own voices: SNARE, HAT, CLAP (LOAF BREAKER's) */
+static perc_voice_t *pv_of(uint32_t v) { return v % NDRUMV < 2u ? &set.perc.v[v % NDRUMV] : &set.clap; }
 static void seq_value(int i, char *t);
 enum { UNDO_RANDOM = 1, UNDO_CLEAR, UNDO_LANE };   /* (UNDO_LANE + the knob) */
 static void undo_mark(uint32_t what);
@@ -14,6 +16,12 @@ static uint32_t n_slices(void)
     return b && b->nslices < 16u ? b->nslices : 16u;
 }
 static pat_t *pat_now(void) { return &pats.p[set.pattern % NPAT]; }
+static int hat_open(uint32_t i) { return pat_now()->st[i & 15u][2] >> 6 & 1u; }
+static void hat_open_set(uint32_t i, int on)
+{
+    uint8_t *b = &pat_now()->st[i & 15u][2];
+    *b = (uint8_t)(on ? *b | 0x40u : *b & ~0x40u);
+}
 
 /* undo: a copy of the pattern taken before a change that wipes (SEL + ARP, SEL + REC, the drum lanes' FILL, CLEAR /
  * 4X4, COPY); a burst of the same change within 1.5 s is one. SEL + SAVE swaps it back in, and again swaps it out (redo) */
@@ -55,12 +63,18 @@ static uint32_t pat_len(void)            /* the steps the engine plays of a patt
     uint32_t n = (b ? b->bars : 2u) * BRK_STEPS_PER_BAR;
     return n < PAT_STEPS ? n : PAT_STEPS;
 }
-static void lane_toggle(uint32_t l, uint32_t i)
+static void lane_toggle(uint32_t l, uint32_t i)   /* (the hat: off, closed, open, off: LOAF BREAKER's OH) */
 {
     pat_t *p = pat_now();
-    p->lane[l] ^= (uint16_t)(1u << i);
+    if (l == LANE_HAT && p->lane[l] >> i & 1u && !hat_open(i))
+        hat_open_set(i, 1);
+    else {
+        p->lane[l] ^= (uint16_t)(1u << i);
+        if (l == LANE_HAT)
+            hat_open_set(i, 0);
+    }
     pat_lanes_out();
-    say_int(p->lane[l] >> i & 1u ? LANE_NAME[l] : "OFF", (int32_t)i + 1, "");
+    say_int(p->lane[l] >> i & 1u ? (l == LANE_HAT && hat_open(i) ? "OPEN HAT" : LANE_NAME[l]) : "OFF", (int32_t)i + 1, "");
     ui.redraw |= RG_BLOCKS | RG_FOOT;
     set_dirty = 1u;
 }
@@ -114,7 +128,7 @@ static void midi_drum(uint32_t l)        /* a drum note: the hit now, and with R
     if (l == LANE_KICK)
         kick_hit();
     else
-        perc_hit(l == LANE_SNARE ? PV_SNARE : PV_HAT);
+        perc_hit(l == LANE_SNARE ? PV_SNARE : l == LANE_CLAP ? PV_CLAP : PV_HAT);
     if (ui.rec && playing_now()) {
         pat_now()->lane[l] |= (uint16_t)(1u << rec_at(16u, 1));
         pat_lanes_out();
@@ -171,12 +185,17 @@ static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else the
         for (k = 0; k < PAT_STEPS; k++)
             if (!lane_only || k / 16u == ui.seq_lane) {
                 p->st[k][0] = 1u;
-                p->st[k][1] = p->st[k][2] = p->st[k][3] = 0u;   /* (and the pads REC wrote) */
+                p->st[k][1] = p->st[k][3] = 0u;   /* (and the pads REC wrote; the hat's OPEN marks kept but */
+                p->st[k][2] &= lane_only ? 0x40u : 0u;   /* with the whole pattern) */
             }
     if (!lane_only)
-        p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = 0u;
-    else if (ui.seq_lane >= SL_KICK)
+        p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = p->lane[LANE_CLAP] = 0u;
+    else if (ui.seq_lane >= SL_KICK) {
         p->lane[ui.seq_lane - SL_KICK] = 0u;
+        if (ui.seq_lane == SL_HAT)
+            for (k = 0; k < 16u; k++)
+                hat_open_set(k, 0);
+    }
     pat_apply();
     set_dirty = 1u;
     app_say("CLEARED", lane_only ? SEQ_LANE_NAME[ui.seq_lane] : "PATTERN");
@@ -296,6 +315,8 @@ static void draw_lanes(const brk_status_t *st, uint32_t sel)
             int32_t x = 14 + (int32_t)i * 14;
             uint16_t c = now ? C_WHITE : on ? (l == sel ? C_BLOCK_HI : C_AMB) : (i & 3u) ? C_BLOCK : C_LINE;
             cv_rect(x, y + 1, 12, 10, c);
+            if (on && l == LANE_HAT && hat_open(i))   /* the hat open: a hole in it */
+                cv_rect(x + 3, y + 4, 6, 4, C_BLACK);
             if (now)
                 cv_rect(x + 2, y + 3, 8, 6, on ? C_BLOCK_HI : C_BLOCK);
         }

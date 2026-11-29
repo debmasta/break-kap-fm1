@@ -32,6 +32,10 @@
  * fields after it keep their defaults (SET_SIZE_MIN: CHP7's size; an append keeps it). A change that isn't an append
  * needs a new magic (and loses the saves). */
 typedef struct {
+    perc_voice_t v[2];
+    float volume;
+} perc2_t;                               /* the snare's and the hat's, as CHOPPAH's perc_t (52 bytes: the saves) */
+typedef struct {
     uint32_t magic;
     uint16_t tempo_x10;                  /* 400..3000 */
     int8_t pitch;                        /* semitones */
@@ -61,7 +65,8 @@ typedef struct {
     brk_keyset_t keys[BRK_KEYS];         /* each white key's loop: length, pitch, start, mode (K1-K4 while held) */
     brk_slicefx_t slx[BRK_KEYS];         /* each slice's own effect and level (a key held, FX: its other layer) */
     kick_t kick;                         /* the kick (PRD K-*): its sound and level */
-    perc_t perc;                         /* the snare and the hat (PRD K-10): their sounds and level */
+    perc2_t perc;                        /* the snare and the hat (PRD K-10): their sounds and level (LOAF BREAKER's
+                                          * engine has four voices: the clap saved at the end, the open hat the hat's) */
     uint8_t rsv2[8];                     /* (v0.52's fills, gone; their bytes kept: older saves still load) */
     uint8_t rsv3[20];                    /* (3 Nov 2026's overlay effects, PRD B-52, gone 8 Nov 2026: their bytes kept) */
     /* (appended 4 Nov 2026: MB COMP's detail per FX slot, PRD A-49a; it moves with its slot) */
@@ -76,6 +81,10 @@ typedef struct {
                                           * 0 any (out: 1), 1..16 that one */
     uint8_t midi_out;                    /* MO_*: what goes out besides the clock */
     uint8_t rsv4[2];
+    /* (appended 29 Nov 2026, BREAK KAP FM-1: LOAF BREAKER's kick, its SYNTH and its KICK LAB; 0: as it always sounded) */
+    int8_t ksyn[KS_N];                   /* KS_*: -50 .. +50 */
+    kick_lab_t klab;
+    perc_voice_t clap;                   /* LOAF BREAKER's CLAP (its 909 to start) */
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -109,7 +118,14 @@ static void settings_defaults(void)
         brk_slicefx_defaults(&set.slx[k]);
     }
     kick_defaults(&set.kick);
-    perc_defaults(&set.perc);
+    {                                    /* (LOAF BREAKER's 909 kit: the snare, the hat, the clap) */
+        perc_t pd;
+        perc_defaults(&pd);
+        set.perc.v[0] = pd.v[PV_SNARE];
+        set.perc.v[1] = pd.v[PV_HAT];
+        set.perc.volume = pd.volume;
+        set.clap = pd.v[PV_CLAP];
+    }
     for (k = 0; k < BRK_FX_SLOTS; k++) {
         brk_mbc_defaults(&set.mbc[k]);
         brk_fxx_defaults(&set.fxx[k], set.fx.slot[k].type);
@@ -134,6 +150,46 @@ static void settings_defaults(void)
             brk_fxx_defaults(&set.pfxx[k], T[k]);
         }
     }
+}
+
+/* LOAF BREAKER's built-in kicks' part outside kick_t (its app.c KT_X, 0.9.95, FLEXOR): their SYNTH (KS_*) and KICK
+ * LAB (TAIL MODE, NOTE, CURVE, TAIL FILTER, its time, TAIL DRIVE); on: set over the cleared ones as the preset is
+ * chosen (its KICK EQ is not here) */
+typedef struct {
+    uint8_t on;
+    int8_t syn[KS_N];
+    uint8_t mode, note, curve, filt, ftime, drive;
+} kt_x_t;
+static const kt_x_t KT_X[KICK_PRESETS] = {
+    {1, {10, 0, -50, 0, 0, 0, 0, 0}, 1, 0, 0, 0, 0, 0},       /* 909 */
+    {1, {0, 0, -30, 0, 25, 10, 0, 0}, 1, 0, 0, 0, 0, 0},      /* TECHNO */
+    {1, {15, 0, 0, 0, 0, 0, 30, 0}, 1, 0, 0, 20, 60, 0},      /* EARLY HC */
+    {0, {0}, 0, 0, 0, 0, 0, 0},                              /* ROTTERDAM */
+    {1, {0}, 1, 0, 0, 35, 60, 0},                            /* INDUSTRIAL */
+    {0, {0}, 0, 0, 0, 0, 0, 0},                              /* DISTORTO */
+    {1, {20, 12, -50, 0, 0, 0, 0, 0}, 1, 0, 0, 0, 0, 100},    /* TERROR */
+    {1, {20, 12, -50, 0, 0, 0, 0, 0}, 0, 0, 0, 0, 0, 100},    /* SPINE */
+    {1, {10, 0, -40, 0, 0, 0, 0, 0}, 1, 0, 0, 20, 60, 40},    /* 909 DRIVE */
+    {1, {0}, 1, 0, 0, 15, 60, 70},                           /* GABBER */
+    {1, {15, 10, -40, 0, 0, 0, 0, 0}, 1, 8, 0, 15, 60, 85},   /* MILLENNIUM */
+    {1, {0, 0, 0, 0, 20, 0, 0, 0}, 1, 0, 0, 45, 55, 0},       /* DOOMCORE */
+};
+static void kick_extra(uint32_t p)       /* a built-in kick chosen: the SYNTH and the LAB cleared, then its own */
+{
+    const kt_x_t *x = &KT_X[p % KICK_PRESETS];
+    uint32_t j;
+    for (j = 0; j < KS_N; j++)
+        set.ksyn[j] = x->on ? x->syn[j] : 0;
+    memset(&set.klab, 0, sizeof set.klab);
+    if (!x->on)
+        return;
+    set.klab.mode = x->mode;
+    set.klab.note = x->note;
+    set.klab.curve = x->curve;
+    set.klab.filt = x->filt;
+    set.klab.ftime = x->ftime;
+    set.klab.drive = x->drive;
+    set.klab.pre = (uint8_t)(p + 1u);
 }
 
 static int pitch_keeps(void) { return set.pitch_keep != 2u; }   /* KEEP LENGTH unless SPEED was chosen */
@@ -166,7 +222,18 @@ static void settings_apply(void)
     brk_gate((float)(set.gate ? set.gate : 100u) * 0.01f);
     brk_snap(SNAP_SL[snap_index()]);
     kick_set(&set.kick);
-    perc_set(&set.perc);
+    kick_set_synth(set.ksyn);            /* (LOAF BREAKER's SYNTH and KICK LAB) */
+    kick_set_lab(&set.klab);
+    {                                    /* the engine's four: snare, hat, clap, the hat open (its sound, longer) */
+        perc_t pa;
+        pa.v[PV_SNARE] = set.perc.v[0];
+        pa.v[PV_HAT] = set.perc.v[1];
+        pa.v[PV_CLAP] = set.clap;
+        pa.v[PV_STAB] = set.perc.v[1];
+        pa.v[PV_STAB].decay = brk_clampf(set.perc.v[1].decay + 0.4f, 0.0f, 1.0f);
+        pa.volume = set.perc.volume;
+        perc_set(&pa);
+    }
     {
         uint32_t k;
         for (k = 0; k < BRK_KEYS; k++) {
@@ -191,14 +258,14 @@ static void changed(void)
 #define NPAT 16u
 #define PAT_STEPS 32u
 #define PAT_MAGIC 0x31544150u            /* "PAT1" */
-enum { LANE_KICK, LANE_SNARE, LANE_HAT, NLANES };
+enum { LANE_KICK, LANE_SNARE, LANE_HAT, LANE_CLAP, NLANES };   /* (LANE_CLAP: pat_t's spare word, BREAK KAP FM-1) */
 typedef struct {
     uint8_t st[PAT_STEPS][4];            /* per step: slice + 2 (0 off, 1 follow the loop, 2.. slice 1..), pitch
                                           * (int8), flags (bit 0 reverse, bits 1-2 ratchet - 1; BREAK KAP FM-1: bits
                                           * 3-5 the pads' bits 8-10, bit 7 set: the pads are a mask), the pads held
                                           * there (REC: bits 0-7; with bit 7 of flags clear, one pad, PAD_* + 1) */
-    uint16_t lane[NLANES];               /* bit n: the drum hits on step n of each bar */
-    uint16_t rsv;
+    uint16_t lane[NLANES];               /* bit n: the drum hits on step n of each bar (the hat open on step n: st[n][2]
+                                          * bit 6, n < 16; BREAK KAP FM-1) */
 } pat_t;                                 /* 136 bytes */
 static struct {
     uint32_t magic;
@@ -218,8 +285,7 @@ static void pat_defaults(void)
             p->st[k][0] = 1u;            /* follow the loop */
             p->st[k][1] = p->st[k][2] = p->st[k][3] = 0u;
         }
-        p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = 0u;   /* the drums start empty */
-        p->rsv = 0u;
+        p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = p->lane[LANE_CLAP] = 0u;   /* the drums start empty */
     }
 }
 static uint32_t step_pads(const uint8_t *b)   /* a step's pads REC wrote (bit PAD_*) */
@@ -247,11 +313,15 @@ static void pat_step_out(uint32_t k)     /* step k of the pattern playing, to th
     s.pads = (uint16_t)step_pads(b);    /* the pads REC wrote here */
     brk_step_set(k, &s);
 }
+static volatile uint16_t hat_open_now;   /* the hat's steps open (BREAK KAP FM-1, LOAF BREAKER's OH) */
 static void pat_lanes_out(void)
 {
-    uint32_t l;
+    uint32_t l, m = 0u;
     for (l = 0; l < NLANES; l++)
         lane_now[l] = pats.p[set.pattern % NPAT].lane[l];
+    for (l = 0; l < 16u; l++)
+        m |= (pats.p[set.pattern % NPAT].st[l][2] >> 6 & 1u) << l;
+    hat_open_now = (uint16_t)m;
 }
 static void pat_apply(void)              /* the pattern playing, all of it to the engine */
 {
@@ -276,6 +346,8 @@ static void pat_read_back(void)          /* the engine's steps into the pattern 
 
 /* ------------------------------------------------------------------- engine --- */
 static int16_t pcm_a[CH_PCM_MAX] PLAT_POOL;
+#define CH_RUM_LEN 4096u                 /* LOAF BREAKER's RUMBLE: its delay line (as LOAF BREAKER's) */
+static int16_t rum_line[CH_RUM_LEN] PLAT_POOL;
 #define CH_DUB_LEN 30720u                /* the dub delay's line: 0.70 s a side, 3/8 down to 97 BPM, 1/2 to 172 */
 static int16_t dub_line[CH_DUB_LEN] PLAT_POOL;
 static uint32_t pfx_mem[BRK_PAD_V * BRK_PAD_ST_BYTES / 4u] PLAT_POOL;   /* the ARP keys' voices (8.6 KB) */
@@ -454,6 +526,7 @@ void app_init(void)
     brk_fx_init();
     brk_fx_delay_buffer(dub_line, CH_DUB_LEN);
     kick_init();
+    kick_rumble_buf(rum_line, CH_RUM_LEN);   /* (LOAF BREAKER's RUMBLE: its line in the pool) */
     perc_init();
     brk_fx_pad_buffer(pfx_mem);
     breaks_count();                      /* the custom break, the bank's (breaks/breaks.txt) */
@@ -627,8 +700,8 @@ void app_loop(void)
                 } else
                     midi_pad_held &= ~b;
             }
-            else if (on && (note == 36u || note == 38u || note == 42u || note == 44u || note == 46u))
-                midi_drum(note == 36u ? LANE_KICK : note == 38u ? LANE_SNARE : LANE_HAT);
+            else if (on && (note == 36u || note == 38u || note == 39u || note == 42u || note == 44u || note == 46u))
+                midi_drum(note == 36u ? LANE_KICK : note == 38u ? LANE_SNARE : note == 39u ? LANE_CLAP : LANE_HAT);   /* (39: the clap) */
             continue;
         }
         if (!set.clk_in)
@@ -742,14 +815,16 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             uint16_t off[8], ka[8], pa[8];
             uint8_t idx[8], who[8];
             uint32_t k, ne = brk_step_events(off, idx, 8u), nk = 0u, np = 0u;
-            uint32_t lk = lane_now[LANE_KICK], ls = lane_now[LANE_SNARE], lh = lane_now[LANE_HAT];
+            uint32_t lk = lane_now[LANE_KICK], ls = lane_now[LANE_SNARE], lh = lane_now[LANE_HAT],
+                     lc = lane_now[LANE_CLAP], ho = hat_open_now;
             nclick = 0u;
             for (k = 0; k < ne; k++) {
                 if (set.click && !(idx[k] & 3u) && nclick < 4u) {   /* the metronome: each beat, the bar's first higher */
                     click_at[nclick] = off[k];
                     click_hi[nclick++] = idx[k] == 0u;
                 }
-                uint32_t w = (ls >> idx[k] & 1u) << PV_SNARE | (lh >> idx[k] & 1u) << PV_HAT;
+                uint32_t w = (ls >> idx[k] & 1u) << PV_SNARE | (lc >> idx[k] & 1u) << PV_CLAP |
+                             (lh >> idx[k] & 1u) << (ho >> idx[k] & 1u ? PV_STAB : PV_HAT);   /* (open: PV_STAB) */
                 if (lk >> idx[k] & 1u)
                     ka[nk++] = off[k];
                 if (w) {

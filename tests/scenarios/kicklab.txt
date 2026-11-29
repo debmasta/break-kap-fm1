@@ -1,0 +1,62 @@
+# BREAK KAP FM-1: LOAF BREAKER's kick settings on the KICK page (EDIT): DISTO, DISTO +, SCREAM, SYNTH, SYNTH +, LAB,
+# LAB +, after MACRO; TERROR chosen with PRESET brings its SYNTH and LAB
+#   app/build/host/choppah_host tests/scenarios/kicklab.txt app/build/scenarios
+wait 2600
+tap SEQ
+tap SEQ
+tap SEQ
+wait 100
+tapkey w0
+tapkey w4
+tapkey w8
+tapkey w12
+tap EDIT
+wait 300
+expect page 4
+turn PRESET 6 10
+wait 300
+shot kl_terror.png
+tap PLAY
+wav kicklab.wav
+wait 1400
+expect peak_db_min -16
+turn ALGO 10 10
+wait 200
+expect kpage 4
+shot kl_disto.png
+turn K1 20 10
+turn K2 3 10
+wait 200
+shot kl_disto_on.png
+turn ALGO 1 10
+wait 200
+expect kpage 5
+shot kl_disto2.png
+turn ALGO 1 10
+wait 200
+expect kpage 6
+turn K1 30 10
+shot kl_scream.png
+turn ALGO 1 10
+wait 200
+expect kpage 7
+shot kl_synth.png
+turn ALGO 1 10
+wait 200
+expect kpage 8
+turn K1 25 10
+shot kl_synth2.png
+turn ALGO 1 10
+wait 200
+expect kpage 9
+turn K2 5 10
+shot kl_lab.png
+turn ALGO 1 10
+wait 200
+expect kpage 10
+shot kl_lab2.png
+turn ALGO 1 10
+wait 200
+expect kpage 11
+wait 1000
+expect peak_db_min -16

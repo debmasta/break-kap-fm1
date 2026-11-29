@@ -1,4 +1,4 @@
-# CHOPPAH: the kick on EDIT (EDIT again: the snare, the hat, the kick again). ALGORITHM turns through its parts: MIX,
+# CHOPPAH: the kick on EDIT (EDIT again: the snare, the hat, the clap, the kick again). ALGORITHM turns through its parts: MIX,
 # each layer and its FX (SUB, SUB FX, PUNCH ... CLICK FX), MACRO, OUT; PRESETS the built-in kicks; its steps are on
 # SEQ's KICK lane; MIDI note 36 plays it
 #   app/build/host/choppah_host tests/scenarios/kick.txt app/build/scenarios
@@ -47,6 +47,7 @@ shot k_out.png
 tap EDIT
 wait 100
 expect page 7
+tap EDIT
 tap EDIT
 tap EDIT
 wait 100
