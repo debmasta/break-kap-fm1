@@ -990,6 +990,9 @@ static void speak(uint32_t now)
 
 void app_ui_init(void)
 {
+    pal[0] = RGB(58, 36, 12);            /* the lo-fi LCD (PRD A-80): the neutral steps warm too, all amber */
+    pal[1] = RGB(112, 70, 24);
+    pal[2] = RGB(176, 114, 42);
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.last_step = ui.last_slice = -2;
     ui.intro = 1u;                       /* the start screen first */
@@ -999,6 +1002,7 @@ void app_ui_init(void)
     ui.touched = 0u;
     ui.pad_focus = ui.key_focus = -1;
     ui.shown = -1;
+    ui.zpad = -1;
     ui.redraw = RG_HEAD;
 }
 
@@ -1117,8 +1121,14 @@ void app_frame(void)
         else if (ui.pad_focus >= 0)
             want = ui.pad_focus;
         if (want != ui.shown) {
-            if (((want >= 0) != (ui.shown >= 0) || want < -1 || ui.shown < -1) && !mq_scene)
+            int zw = ui.shown >= 0 && ui.shown < 100, zn = want >= 0 && want < 100;   /* ZOOM: a pad's (pads.c) */
+            if (zw && !zn && !mq_scene) {        /* it ends: everything drawn again */
+                lcd_fill(0, 0, 240, 240, C_BLACK);
+                ui.redraw |= RG_ALL;
+            } else if (((want >= 0) != (ui.shown >= 0) || want < -1 || ui.shown < -1) && !mq_scene)
                 lcd_fill(0, 86, 240, 106, C_BLACK);
+            if (zn && !zw)
+                ui.zpad = -1;
             ui.shown = want;
             ui.redraw |= RG_FOOT | (want != -1 ? RG_FX : RG_BLOCKS);
         }
@@ -1158,6 +1168,14 @@ void app_frame(void)
         ui.redraw = 0u;
         return;
     }
+    if (ui.shown >= 0 && ui.shown < 100) {   /* a pad held: ZOOM has the whole screen, about 20 times a second */
+        if (ui.redraw & RG_FX && (ui.zpad != ui.shown || now - ui.fx_drawn >= 45u)) {
+            draw_zoom(ui.shown, &st, now);
+            ui.fx_drawn = now;
+        }
+        ui.redraw = 0u;
+        return;
+    }
     if (ui.redraw & RG_HEAD)
         draw_head(&st, b, now);
     if (ui.meter_x > 0 && now - ui.meter_drawn >= 33u) {   /* the level meter, about 30 times a second */
@@ -1171,8 +1189,6 @@ void app_frame(void)
     if (ui.redraw & RG_FX) {
         if (ui.shown >= 100)
             draw_key(ui.shown - 100, &st, now);
-        else if (ui.shown >= 0)
-            draw_fx(ui.shown, &st, now);
         else
             draw_help();
         ui.fx_drawn = now;

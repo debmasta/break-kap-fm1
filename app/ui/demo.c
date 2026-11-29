@@ -715,36 +715,6 @@ static void demo_frame(uint32_t now)
     }
 }
 
-/* a black key held: its picture is MOUSTIQUE doing the effect, in the strip where the slice blocks are (two bands of
- * FX_BAND rows), the pad's name over it (main.c, about 30 times a second) */
-static void draw_fx(int pad, const brk_status_t *st, uint32_t now)
-{
-    const brk_padset_t *p = &set.pads;
-    char t[24];
-    int32_t top;
-    (void)st;
-    t[0] = 0;
-    text_cat(t, PAD_TITLE[pad]);
-    if (pad <= PAD_ROLL32) {
-        text_cat(t, " ");
-        text_cat(t, BRK_ROLL_DIV_NAME[p->roll_div[pad] % BRK_ROLL_DIVS]);
-    }
-    mq_tick(now, 0);
-    mq_cam_F *= .56f;                    /* (smaller: 96 rows) */
-    mq_cy = (float)(FX_Y + 54);
-    mq_bh = FX_BAND;
-    for (top = 0; top < 2 * FX_BAND; top += FX_BAND) {
-        cv_begin(240, FX_BAND, C_BLACK);
-        mq_sy0 = FX_Y + top;
-        mq_band(0);
-        mq_post();
-        cv_oy = -top;
-        cv_text(6, 0, &FONT_B, t, C_HI);
-        cv_oy = 0;
-        cv_blit(0, FX_Y + (uint32_t)top);
-    }
-}
-
 /* the demo's lights: the buttons' comet (the start screen's PATH), the white key of the step, the black keys held */
 static void demo_leds(uint32_t now)
 {

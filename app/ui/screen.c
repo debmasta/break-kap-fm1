@@ -433,9 +433,16 @@ static void draw_wave(const brk_status_t *st, const brk_break_t *b)
             if (set.gate && set.gate < 100u && st->key < 0)   /* gated: only the part that sounds lit */
                 lit_z = lit_a + ((lit_z - lit_a) * (int32_t)set.gate + 99) / 100;
         }
-        for (i = 0; i < 240u; i++) {
-            int32_t h = wave_px[i] * 5 / 6;
-            cv_rect((int32_t)i, 22 - h, 1, 2 * h + 1, (int32_t)i >= lit_a && (int32_t)i < lit_z ? C_HI : C_DIM);
+        for (i = 0; i + 2u < 240u; i += 3u) {   /* in the panel's dots: 2 x 2 every 3 pixels (the lo-fi LCD) */
+            int32_t h = wave_px[i], y;
+            uint16_t c = (int32_t)i + 1 >= lit_a && (int32_t)i + 1 < lit_z ? C_HI : C_DIM;
+            if (wave_px[i + 1] > h)
+                h = wave_px[i + 1];
+            if (wave_px[i + 2] > h)
+                h = wave_px[i + 2];
+            h = (h * 5 / 6 + 1) / 3;
+            for (y = -h; y <= h; y++)
+                cv_rect((int32_t)i, 21 + 3 * y, 2, 2, c);
         }
         for (i = 1; i < b->nslices; i++)
             cv_rect((int32_t)(b->slice[i] * 240u / b->len), 0, 1, 5, C_GRAY);
@@ -459,9 +466,11 @@ static void draw_blocks(const brk_status_t *st, uint32_t keys)
             if (held)
                 cv_rect(x + 2, 2, 24, 46, ground);
             if (have)
-                for (c = 0; c < BLK_W - 4u; c++) {   /* the slice's shape, 22 columns of its 26 */
-                    int32_t h = blk_px[k][c * BLK_W / (BLK_W - 4u)];
-                    cv_rect(x + 3 + (int32_t)c, 19 - h / 2, 1, h + 1, ink);
+                for (c = 0; c + 1u < BLK_W - 4u; c += 3u) {   /* the slice's shape in dots (the lo-fi LCD) */
+                    int32_t h = blk_px[k][c * BLK_W / (BLK_W - 4u)], y;
+                    h = (h / 2 + 1) / 3;
+                    for (y = -h; y <= h; y++)
+                        cv_rect(x + 3 + (int32_t)c, 18 + 3 * y, 2, 2, ink);
                 }
             int_text((int32_t)k + 1, t);
             cv_text(x + 3, 35, &FONT_T, t, on ? C_BLACK : have ? C_AMB : C_LINE);

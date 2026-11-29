@@ -9,6 +9,7 @@ bt_audio = true                # Bluetooth audio out (A2DP source to headphones 
 usb_audio_in = true            # the FM-1 recordable over USB (PRD A-50)
 usb_audio_out = false
 words = "words.tsv"
+gen = ["tools/pixfont.py {gen}/felucca_font.h"]   # the pixel faces (lo-fi LCD): Terminus, the big ones in 2 x 2
 include = ["dsp"]
 o2 = ["dsp/*.c"]               # the engine, at -O2
 unity_opt = "z"                # the platform and the UI at -Oz (the engine stays -O2): smaller

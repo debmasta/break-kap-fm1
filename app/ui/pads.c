@@ -101,6 +101,7 @@ static void pad_knob_turn(int pad, int k, int32_t d)
     char t[16];
     if (pad < 0 || pad >= BRK_NPADS || k < 0 || k > 3 || !PAD_KNOB[pad][k])
         return;
+    ui.zk = (uint8_t)k;                  /* (ZOOM shows it) */
     switch (pad <= PAD_ROLL32 ? 0 : pad) {
     case 0:
         if (k == 0) p->roll_div[pad] = (uint8_t)clamp((int32_t)p->roll_div[pad] + d, 0, BRK_ROLL_DIVS - 1);
@@ -161,3 +162,197 @@ static void pad_knob_turn(int pad, int k, int32_t d)
                                           * picture: MOUSTIQUE doing the effect, demo.c draw_fx) */
 #define FX_MID 58                        /* (keys.c: its waveform's centre line, in the strip) */
 #define FX_BAND 48                       /* drawn in two bands of 48 rows (the canvas holds 60) */
+
+/* ------------------------------------------------------- a pad held: ZOOM --- */
+/* the lo-fi LCD (PRD A-80): a pad held has the whole screen in cream amber, its name in big pixels, its picture (16 x
+ * 16 pixels of 6 on the screen's own grid) moving as the effect does, the knob turned last (K1-K4) with its value and
+ * bar, the four knobs under it. The title and the foot are drawn when they change, the picture about 20 times a
+ * second (main.c app_frame) */
+#define Z_BG RGB(234, 178, 98)
+#define Z_DIM RGB(220, 162, 84)          /* the LCD's grid */
+#define Z_INK RGB(43, 27, 12)
+#define Z_K 6                            /* a picture's pixel on the screen */
+#define Z_X 72                           /* the picture: 96 x 96 from here (on the grid) */
+#define Z_Y 66
+static const char *foot_knob(uint32_t i, char *t);    /* (main.c: K1-K4's name and value) */
+static uint32_t z_hash(uint32_t x, uint32_t y, uint32_t n)
+{
+    uint32_t h = x * 73856093u ^ y * 19349663u ^ n * 83492791u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    return (h ^ h >> 15) & 1023u;
+}
+static const uint8_t Z_DICE[6][6] = {     /* a die's faces: its pips, x << 4 | y (top left of each 2 x 2) */
+    {0x77}, {0x44, 0xAA}, {0x44, 0x77, 0xAA}, {0x44, 0xAA, 0x4A, 0xA4}, {0x44, 0xAA, 0x4A, 0xA4, 0x77},
+    {0x43, 0x47, 0x4B, 0xA3, 0xA7, 0xAB}};
+static float z_filt(float x, float c) { return x < c ? 4.0f : 4.0f + (x - c) * (x - c) * 0.6f; }
+static int z_pix(int pad, int x, int y, uint32_t now)   /* the picture's pixel x, y (0..15) lit */
+{
+    int X = 2 * x - 15, Y = 2 * y - 15, aX = X < 0 ? -X : X, aY = Y < 0 ? -Y : Y, i;
+    switch (pad <= PAD_ROLL32 ? 0 : pad) {
+    case 0: {                            /* bars repeating, as fine as the roll's rate, running */
+        uint32_t dv = set.pads.roll_div[pad] % BRK_ROLL_DIVS;
+        int p = dv < 5u ? 16 >> dv : 8 >> (dv - 5u);
+        if (p < 2)
+            p = 2;
+        return x >= 1 && x <= 14 && y >= 3 && y <= 12 && (x + (int)(now / 62u)) % p < p / 2;
+    }
+    case PAD_REVERSE: {                  /* an arrow going back */
+        int xx = (x + (int)(now / 83u)) % 16;
+        return (xx >= 6 && xx <= 14 && aY < 3) || (xx >= 1 && xx <= 7 && aY <= 2 * xx - 1);
+    }
+    case PAD_FREEZE:                     /* a snowflake, glittering */
+        if (X * X + Y * Y > 213)
+            return 0;
+        return aX <= 1 || aY <= 1 || x == y || x + y == 15 || z_hash((uint32_t)x, (uint32_t)y, now / 125u) < 110u;
+    case PAD_HALF: {                     /* a square, then half of it */
+        int m = aX > aY ? aX : aY;
+        return (now / 110u) & 1u ? m >= 13 : m <= 7;
+    }
+    case PAD_TAPESTOP: {                 /* two reels, turning as the tape does */
+        int c, f = (int)(ui.reel * 8.0f) & 1;
+        for (c = 4; c <= 11; c += 7) {
+            int dx = x - c, dy = y - 6, d = dx * dx + dy * dy;
+            if (d >= 13 && d <= 20)
+                return 1;
+            if (d >= 2 && d <= 12 && (f ? dx == dy || dx == -dy : dx == 0 || dy == 0))
+                return 1;
+        }
+        return (y == 12 && x >= 1 && x <= 14) || (y == 11 && (x == 1 || x == 14));
+    }
+    case PAD_GATE:                       /* blocks chopped on and off */
+        return x >= 2 && x <= 12 && (x - 2) % 4 < 3 && y >= 3 && y <= 12 && ((x - 2) / 4 + (int)(now / 125u)) % 2 == 0;
+    case PAD_RANDOM: {                   /* a die rolling */
+        const uint8_t *f = Z_DICE[z_hash(1u, 2u, now / 140u) % 6u];
+        if (((x == 1 || x == 14) && y >= 1 && y <= 14) || ((y == 1 || y == 14) && x >= 1 && x <= 14))
+            return 1;
+        for (i = 0; i < 6 && f[i]; i++)
+            if (x >= f[i] >> 4 && x <= (f[i] >> 4) + 1 && y >= (f[i] & 15) && y <= (f[i] & 15) + 1)
+                return 1;
+        return 0;
+    }
+    case PAD_FILTER: {                   /* a low-pass curve, its corner sweeping */
+        uint32_t ph = now / 16u % 200u;
+        float c = 2.0f + 10.0f * (float)(ph < 100u ? ph : 200u - ph) * 0.01f, a = z_filt((float)x, c),
+              b = z_filt((float)x + 0.99f, c), fy = (float)y;
+        return y == 14 || (y < 14 && fy >= (a < b ? a : b) - 0.5f && fy <= (a > b ? a : b) + 0.5f);
+    }
+    case PAD_DUB: {                      /* echoes going out in rings */
+        float r2 = (float)(X * X + Y * Y) * 0.25f, ph = (float)(now % 600u) * 0.005f;
+        if (r2 < 2.56f)
+            return 1;
+        for (i = 0; i < 3; i++) {
+            float k = 2.5f + 3.0f * (float)i + ph, lo = k - 0.55f, hi = k + 0.55f;
+            if (k < 8.0f && r2 > lo * lo && r2 < hi * hi)
+                return 1;
+        }
+        return 0;
+    }
+    default: return 0;
+    }
+}
+static float z_frac(int pad, int k)      /* K1-K4's setting along its range (0..1; -1: no bar) */
+{
+    const brk_padset_t *p = &set.pads;
+    const brk_fx_t *f = &set.fx;
+    switch (pad <= PAD_ROLL32 ? 0 : pad) {
+    case 0: return k == 0 ? (float)(p->roll_div[pad] % BRK_ROLL_DIVS) / (float)(BRK_ROLL_DIVS - 1u)
+                   : k == 1 ? (p->roll_decay + 0.9f) / 1.8f : k == 2 ? (p->roll_pitch + 12.0f) / 24.0f
+                   : (float)(p->roll_level ? p->roll_level : 100u) * 0.01f;
+    case PAD_REVERSE: return (p->rev_speed - 0.5f) / 1.5f;
+    case PAD_FREEZE: return k == 0 ? (float)(p->frz_len & 3u) / 3.0f : (p->frz_pitch + 12.0f) / 24.0f;
+    case PAD_HALF: return (p->half_speed - 0.25f) * 2.0f;
+    case PAD_TAPESTOP: return k == 0 ? (p->stop_beats - 0.25f) / 3.75f : (p->spin_steps - 0.25f) / 7.75f;
+    case PAD_GATE: return k == 0 ? (float)(p->gate_div % BRK_GATE_DIVS) / (float)(BRK_GATE_DIVS - 1u)
+                          : (p->gate_len - 0.1f) / 0.8f;
+    case PAD_RANDOM: return k == 0 ? p->rnd_amount : p->rnd_pitch / 12.0f;
+    case PAD_FILTER: return k == 0 ? (f->flt_target + 1.0f) * 0.5f : k == 1 ? f->flt_res / 0.95f : f->flt_speed;
+    case PAD_DUB:
+        if (delay_slot() >= 0)
+            return -1.0f;
+        return k == 0 ? (float)(f->dub_div % BRK_DUB_DIVS) / (float)(BRK_DUB_DIVS - 1u) : k == 1 ? f->dub_fb / 0.95f
+               : k == 2 ? f->dub_tone : f->dub_mix;
+    default: return -1.0f;
+    }
+}
+static void z_upper(char *s)
+{
+    for (; *s; s++)
+        if (*s >= 'a' && *s <= 'z')
+            *s = (char)(*s - 32);
+}
+static void draw_zoom(int pad, const brk_status_t *st, uint32_t now)
+{
+    char t[24], v[16], kv[4][16];
+    const char *kn[4];
+    uint32_t sig = 0u, i, held = 0u, full = pad != ui.zpad;
+    int32_t s, x, y;
+    float fr;
+    t[0] = 0;
+    text_cat(t, PAD_TITLE[pad]);
+    if (pad <= PAD_ROLL32) {
+        text_cat(t, " ");
+        text_cat(t, BRK_ROLL_DIV_NAME[set.pads.roll_div[pad] % BRK_ROLL_DIVS]);
+    }
+    z_upper(t);
+    for (i = 0; i < BRK_NPADS; i++)
+        held += st->pads >> i & 1u;
+    held = held > 1u ? held - 1u : 0u;  /* the others held with it */
+    for (i = 0; i < 4u; i++) {
+        kn[i] = foot_knob(i, kv[i]);
+        z_upper(kv[i]);
+    }
+    if (!kn[ui.zk & 3u])
+        ui.zk = 0u;
+    for (i = 0; t[i]; i++)
+        sig = sig * 31u + (uint8_t)t[i];
+    for (i = 0; kv[ui.zk][i]; i++)
+        sig = sig * 31u + (uint8_t)kv[ui.zk][i];
+    sig = sig * 31u + ui.zk + 8u * held;
+    if (sig != ui.zsig)
+        full = 1u;
+    fr = z_frac(pad, ui.zk);
+    for (s = 0; s < 240; s += 60) {
+        if (!full && (s == 0 || s == 180))
+            continue;                    /* the title, the foot: only when they change */
+        cv_begin(240, 60, Z_BG);
+        cv_oy = -s;
+        for (x = Z_X % Z_K - 1 + Z_K; x < 240; x += Z_K)
+            cv_rect(x, s, 1, 60, Z_DIM);
+        for (y = s; y < s + 60; y++)
+            if ((y - Z_Y) % Z_K == Z_K - 1 || (y < Z_Y && (Z_Y - y) % Z_K == 1))
+                cv_rect(0, y, 240, 1, Z_DIM);
+        cv_text(8, 12, &FONT_L, t, Z_INK);
+        if (held) {
+            v[0] = '+';
+            int_text((int32_t)held, v + 1);
+            cv_text(232 - text_w(&FONT_L, v), 12, &FONT_L, v, Z_INK);
+        }
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 16; x++)
+                if (z_pix(pad, (int)x, (int)y, now))
+                    cv_rect(Z_X + x * Z_K, Z_Y + y * Z_K, Z_K - 1, Z_K - 1, Z_INK);
+        if (kn[ui.zk]) {                 /* the knob turned last: its name, value and bar */
+            cv_text(8, 172, &FONT_M, kn[ui.zk], Z_INK);
+            cv_text(232 - text_w(&FONT_M, kv[ui.zk]), 172, &FONT_M, kv[ui.zk], Z_INK);
+            cv_rect(8, 206, 224, 2, Z_INK);
+            if (fr >= 0.0f)
+                cv_rect(8, 201, (int32_t)(224.0f * (fr > 1.0f ? 1.0f : fr) + 0.5f), 7, Z_INK);
+        }
+        for (i = 0; i < 4u; i++) {       /* K1-K4: the ones this pad has; the one shown, boxed */
+            char k[3] = {'K', (char)('1' + i), 0};
+            x = 8 + (int32_t)i * 58;
+            if (!kn[i])
+                continue;
+            if (i == ui.zk) {
+                cv_rect(x - 3, 217, 22, 16, Z_INK);
+                cv_text(x, 219, &FONT_T, k, Z_BG);
+            } else
+                cv_text(x, 219, &FONT_T, k, Z_INK);
+        }
+        cv_oy = 0;
+        cv_blit(0, (uint32_t)s);
+    }
+    ui.zpad = (int8_t)pad;
+    ui.zsig = sig;
+}

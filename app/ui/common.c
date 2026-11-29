@@ -59,6 +59,9 @@ static struct {
     uint32_t pad_since, fx_drawn;        /* when it was pressed; the animation's last frame */
     float reel;                          /* the tape stop's reels, turns */
     uint8_t redraw;                      /* RG_* bits: the regions to draw again */
+    int8_t zpad;                         /* ZOOM (pads.c): the pad it shows (-1: drawn fresh next time) */
+    uint8_t zk;                          /* the knob it shows: the one turned last (K1-K4, 0..3) */
+    uint32_t zsig;                       /* its title and value as drawn (they change: drawn again) */
 } ui;
 /* the white keys play slices (or, on the SEQ, KICK and SNARE / HAT pages, steps) */
 static void page_say(void);              /* the header: the page's button and part, as its tabs (main.c) */
@@ -187,6 +190,21 @@ static void tap_tempo(uint32_t t)
     app_say(a, v);
 }
 
+/* the lo-fi LCD (PRD A-80): a black canvas gets the panel's unlit dots, one every 3 pixels */
+#define C_DOT RGB(22, 14, 5)
+static void lcd_cv_begin(uint32_t w, uint32_t h, uint16_t bg)
+{
+    uint32_t x, y;
+    cv_begin(w, h, bg);
+    if (bg == C_BLACK)
+        for (y = 1; y < cv_h; y += 3u)
+            for (x = 1; x < cv_w; x += 3u)
+                cv_px[y * cv_w + x] = swap16(C_DOT);
+}
+#define cv_begin lcd_cv_begin
+#undef C_WHITE
+#define C_WHITE RGB(255, 228, 172)       /* the accent (what is touched, where we are): the panel's palest amber */
+
 /* ------------------------------------------------------------- the FX chain --- */
 
 static void hz_text(float hz, char *t)   /* 340 -> "340HZ", 1234 -> "1.2K" */
@@ -244,7 +262,7 @@ static void times_text(float v, char *t) /* 0.5 -> "x0.50" */
 }
 
 /* ------------------------------------------------------------- start screen --- */
-#define C_BLOCK RGB(24, 24, 30)          /* a slice block's ground */
+#define C_BLOCK RGB(30, 19, 7)           /* a slice block's ground */
 #define C_BLOCK_HI RGB(255, 184, 70)     /* the block sounding */
 
 /* big text: a font at twice its size, each of its pixels a 2 x 2 block (blended as cv_text blends). It stands in for
