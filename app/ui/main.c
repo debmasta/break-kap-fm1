@@ -534,9 +534,9 @@ static void input(void)
             ui.redraw |= RG_BLOCKS | RG_FOOT;
             changed();
         } else if (k == EN_PRESET && ui.page == PG_KICK) {   /* a built-in kick (its volume kept) */
-            ui.kpreset = (uint8_t)((ui.kpreset + (d > 0 ? 1u : KICK_PRESETS - 1u)) % KICK_PRESETS);
-            kick_preset(&set.kick, ui.kpreset);
-            app_say("KICK", KICK_PRESET_NAME[ui.kpreset]);
+            ui.kpreset = (uint8_t)((ui.kpreset + (d > 0 ? 1u : KICK_PRESETS_ON - 1u)) % KICK_PRESETS_ON);
+            kick_preset(&set.kick, KICK_PRESET_ORD[ui.kpreset]);   /* (LOAF BREAKER's eleven, in its order) */
+            app_say("KICK", KICK_PRESET_NAME[KICK_PRESET_ORD[ui.kpreset]]);
             ui.redraw |= RG_BLOCKS | RG_FOOT;
             changed();
         }

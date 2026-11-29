@@ -7,7 +7,7 @@ tap HOME
 wait 300
 listen
 wait 300
-said AMEN. PATTERN 1. 170.0 BPM. STOPPED.
+said AMEN10 135. PATTERN 1. 170.0 BPM. STOPPED.
 tap FX
 wait 400
 said FX SLOT 1 CRUNCH. BITS

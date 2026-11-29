@@ -10,13 +10,24 @@
 # in  file                                        bpm     bars  of  name
 #
 # classics/: ten breaks from the records (32-bit float WAV, 4 bars each, tempos from their lengths)
-*   classics/the_winstons_amen_brother.wav      141.82  2     4   AMEN
-*   classics/james_brown_funky_drummer.wav      99.81   2     4   DRUMMER
-*   classics/jimmy_mcgriff_the_worm.wav         109.79  2     4   THE WORM
-*   classics/lyn_collins_think_about_it.wav     113.78  2     4   THINK
+# BREAK KAP FM-1 (29 Nov 2026): LOAF BREAKER's bank (FLEXOR's Break Lab 4, its 0.9.95), by BPM: AMEN10 135 at power-on,
+# five of Cyberworm's Amens and two of FLEXOR's (breaks/flexor/, sampled from records: their rights the artists' and
+# labels'). The classics below are out of the firmware (the custom break can still take one)
+*   cw/cw_amen10_135.wav                        135     2     2   AMEN10 135
+*   cw/cw_amen20_164.wav                        164     2     2   AMEN20 164
+*   huge/cw_amen_updown.wav                     165     2     2   UPDOWN 165
+*   cw/cw_amen19_172.wav                        172     2     4   AMEN19 172
+*   flexor/dngn_drgns_focuz_dngn_drgns_remix.wav 175    2     2   FOCUZ 175
+*   flexor/detest_tripped_hardcore_to_the_penis.wav 175 2     2   DETEST 175
+*   cw/cw_amen14_175.wav                        175     2     2   AMEN14 175
+#
+-   classics/the_winstons_amen_brother.wav      141.82  2     4   AMEN
+-   classics/james_brown_funky_drummer.wav      99.81   2     4   DRUMMER
+-   classics/jimmy_mcgriff_the_worm.wav         109.79  2     4   THE WORM
+-   classics/lyn_collins_think_about_it.wav     113.78  2     4   THINK
 -   classics/james_brown_cold_sweat.wav         114     2     4   COLD SWEAT
-*   classics/bobby_byrd_hot_pants.wav           114.78  2     4   HOT PANTS
-*   classics/incredible_bongo_band_apache.wav   114.78  2     4   APACHE
+-   classics/bobby_byrd_hot_pants.wav           114.78  2     4   HOT PANTS
+-   classics/incredible_bongo_band_apache.wav   114.78  2     4   APACHE
 -   classics/lightnin_rod_sport.wav             120.69  2     4   SPORT
 -   classics/rotary_connection_life_could.wav   99.81   2     4   LIFE COULD
 -   classics/skull_snaps_its_a_new_day.wav      94.81   2     4   NEW DAY
