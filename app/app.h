@@ -41,9 +41,10 @@ int app_ble_at_boot(void);
 
 /* the store (PRD 8.4): settings in Felucca's settings pair, the panel calibration where every fm1-base firmware
  * keeps it. The break bank will take 0x97000..0xD9FFF and PLAT_XDATA1 (M5), patterns 0xDA000 (M2). */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_PAT, OBJ_NOBJ };   /* OBJ_BLE: Bluetooth's address and pairing;
-                                                                 * OBJ_PAT: the 16 patterns */
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u}
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_PAT, OBJ_KMEM, OBJ_NOBJ };   /* OBJ_BLE: Bluetooth's address and
+                                                                 * pairing; OBJ_PAT: the 16 patterns; OBJ_KMEM: the 20
+                                                                 * kicks (BREAK KAP FM-1, LOAF BREAKER's KICK 1-20) */
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u, 0xD8000u}
 
 /* the pool: the break playing, decoded to 16-bit PCM (PRD 8.2). M1 has one buffer; M5 adds the second */
 #define CH_PCM_MAX 81920u                /* samples: 3.7 s at 22.05 kHz, 2 bars at 129.2 BPM and up (BREAK KAP FM-1, 29 Nov

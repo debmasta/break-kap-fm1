@@ -1,0 +1,21 @@
+# BREAK KAP FM-1: LOAF BREAKER's KICK 1-20 on the KICK part (EDIT): K1 picks the kick, each keeps its own sound and
+# its changes, the pattern playing keeps the one picked (another pattern its own)
+#   app/build/host/choppah_host tests/scenarios/kmem.txt app/build/scenarios
+wait 2600
+tap EDIT
+wait 300
+expect kpage 0
+shot km_1.png
+turn K1 6 10
+wait 300
+shot km_7.png
+turn K2 40 10
+wait 200
+turn K1 -2 10
+wait 200
+turn K1 2 10
+wait 200
+shot km_7_kept.png
+turn K1 3 10
+wait 200
+shot km_10.png

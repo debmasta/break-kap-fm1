@@ -85,6 +85,8 @@ typedef struct {
     int8_t ksyn[KS_N];                   /* KS_*: -50 .. +50 */
     kick_lab_t klab;
     perc_voice_t clap;                   /* LOAF BREAKER's CLAP (its 909 to start) */
+    uint8_t kslot;                       /* the kick playing: KICK 1-20 (0..19; OBJ_KMEM keeps their sounds) */
+    uint8_t pat_kick[16];                /* each pattern's kick: KICK n + 1 (0: the one playing goes on) */
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -174,22 +176,69 @@ static const kt_x_t KT_X[KICK_PRESETS] = {
     {1, {15, 10, -40, 0, 0, 0, 0, 0}, 1, 8, 0, 15, 60, 85},   /* MILLENNIUM */
     {1, {0, 0, 0, 0, 20, 0, 0, 0}, 1, 0, 0, 45, 55, 0},       /* DOOMCORE */
 };
-static void kick_extra(uint32_t p)       /* a built-in kick chosen: the SYNTH and the LAB cleared, then its own */
+static void kick_extra_to(uint32_t p, int8_t *syn, kick_lab_t *lab)   /* a built-in kick's SYNTH and LAB (cleared,
+                                          * then its own) */
 {
     const kt_x_t *x = &KT_X[p % KICK_PRESETS];
     uint32_t j;
     for (j = 0; j < KS_N; j++)
-        set.ksyn[j] = x->on ? x->syn[j] : 0;
-    memset(&set.klab, 0, sizeof set.klab);
+        syn[j] = x->on ? x->syn[j] : 0;
+    memset(lab, 0, sizeof *lab);
+    lab->pre = (uint8_t)(p + 1u);
     if (!x->on)
         return;
-    set.klab.mode = x->mode;
-    set.klab.note = x->note;
-    set.klab.curve = x->curve;
-    set.klab.filt = x->filt;
-    set.klab.ftime = x->ftime;
-    set.klab.drive = x->drive;
-    set.klab.pre = (uint8_t)(p + 1u);
+    lab->mode = x->mode;
+    lab->note = x->note;
+    lab->curve = x->curve;
+    lab->filt = x->filt;
+    lab->ftime = x->ftime;
+    lab->drive = x->drive;
+}
+static void kick_extra(uint32_t p) { kick_extra_to(p, set.ksyn, &set.klab); }
+
+/* LOAF BREAKER's kick memories, KICK 1-20 (BREAK KAP FM-1): each its own sound (kick_t, SYNTH, LAB), the one playing
+ * set.kslot (set.kick and the rest are its working copy: switching away keeps its changes); they begin as the eleven
+ * built-in kicks in order, then again. In the pool; SAVE keeps them (OBJ_KMEM, 3124 B) */
+#define KICK_MEMS 20u
+#define KMEM_MAGIC 0x314D4B42u           /* "BKM1" */
+typedef struct {
+    kick_t k;
+    int8_t syn[KS_N];
+    kick_lab_t lab;
+} kmem_t;
+static struct {
+    uint32_t magic;
+    kmem_t m[KICK_MEMS];
+} kmems PLAT_POOL;
+static void kmem_defaults(void)
+{
+    uint32_t n;
+    kmems.magic = KMEM_MAGIC;
+    for (n = 0; n < KICK_MEMS; n++) {
+        uint32_t p = KICK_PRESET_ORD[n % KICK_PRESETS_ON];
+        kick_defaults(&kmems.m[n].k);
+        kick_preset(&kmems.m[n].k, p);
+        kick_extra_to(p, kmems.m[n].syn, &kmems.m[n].lab);
+    }
+}
+static void kmem_keep(void)              /* the kick playing's changes into its memory */
+{
+    kmem_t *m = &kmems.m[set.kslot % KICK_MEMS];
+    m->k = set.kick;
+    memcpy(m->syn, set.ksyn, sizeof m->syn);
+    m->lab = set.klab;
+}
+static void kmem_go(uint32_t n)          /* KICK n + 1 playing (its volume: the MIXER's, kept) */
+{
+    const kmem_t *m;
+    float vol = set.kick.volume;
+    kmem_keep();
+    set.kslot = (uint8_t)(n % KICK_MEMS);
+    m = &kmems.m[set.kslot];
+    set.kick = m->k;
+    set.kick.volume = vol;
+    memcpy(set.ksyn, m->syn, sizeof set.ksyn);
+    set.klab = m->lab;
 }
 
 static int pitch_keeps(void) { return set.pitch_keep != 2u; }   /* KEEP LENGTH unless SPEED was chosen */
@@ -323,12 +372,17 @@ static void pat_lanes_out(void)
         m |= (pats.p[set.pattern % NPAT].st[l][2] >> 6 & 1u) << l;
     hat_open_now = (uint16_t)m;
 }
-static void pat_apply(void)              /* the pattern playing, all of it to the engine */
+static void changed(void);
+static void pat_apply(void)              /* the pattern playing, all of it to the engine (and its kick: KICK n) */
 {
-    uint32_t k;
+    uint32_t k, pk = set.pat_kick[set.pattern % 16u];
     for (k = 0; k < PAT_STEPS; k++)
         pat_step_out(k);
     pat_lanes_out();
+    if (pk && pk - 1u != set.kslot && kmems.magic == KMEM_MAGIC) {
+        kmem_go(pk - 1u);
+        changed();
+    }
 }
 static void pat_read_back(void)          /* the engine's steps into the pattern playing (after RANDOMIZE) */
 {
@@ -546,6 +600,11 @@ void app_init(void)
         set.brk = 0u;
     if (plat_store_load(OBJ_PAT, &pats, sizeof pats) != (int)sizeof pats || pats.magic != PAT_MAGIC)
         pat_defaults();
+    if (plat_store_load(OBJ_KMEM, &kmems, sizeof kmems) != (int)sizeof kmems || kmems.magic != KMEM_MAGIC) {
+        kmem_defaults();                 /* (none saved yet: the eleven, and the kick playing as its memory) */
+        set.kslot %= KICK_MEMS;
+        kmem_keep();
+    }
     brk_set_break(break_load(set.brk));  /* boot: the audio isn't running yet */
     settings_apply();
     pat_apply();

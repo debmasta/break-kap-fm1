@@ -160,8 +160,11 @@ static void reset_all(void)
     settings_apply();
     pat_apply();
     pat_next = -1;
+    kmem_defaults();                     /* (the kicks: the eleven again) */
+    kmem_keep();
     (void)plat_store_save(OBJ_SETTINGS, &set, sizeof set);
     (void)plat_store_save(OBJ_PAT, &pats, sizeof pats);
+    (void)plat_store_save(OBJ_KMEM, &kmems, sizeof kmems);
     set_dirty = 0u;
     app_say("ALL CLEARED", "");
     ui.lobo_t = plat_ms() | 1u;          /* the lobotomy screen (app_frame) */
@@ -436,8 +439,10 @@ static void input(void)
     if (bdn & 1u << B_SAVE && btn & 1u << B_SEL)   /* SEL + SAVE: undo (again: redo) */
         undo_swap();
     else if (bdn & 1u << B_SAVE) {
+        kmem_keep();                     /* (the kick playing's changes into KICK n, saved with the rest) */
         app_say("SAVE", plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0 &&
-                        plat_store_save(OBJ_PAT, &pats, sizeof pats) == 0 ? "DONE" : "FAILED");
+                        plat_store_save(OBJ_PAT, &pats, sizeof pats) == 0 &&
+                        plat_store_save(OBJ_KMEM, &kmems, sizeof kmems) == 0 ? "DONE" : "FAILED");
         set_dirty = 0u;
     }
     /* OCT- / OCT+: pitch in semitones, repeating faster while held; both: back to 0 */

@@ -43,6 +43,34 @@ static void kick_part_set(uint32_t p)
     }
     page_say();
 }
+static uint32_t kx_len0(const char *t)
+{
+    uint32_t n = 0u;
+    while (t[n])
+        n++;
+    return n;
+}
+static const char *kick_pre_name(void)   /* the built-in kick the kick playing began as (its LAB's pre) */
+{
+    return KICK_PRESET_NAME[set.klab.pre ? (set.klab.pre - 1u) % KICK_PRESETS : KICK_PRESET_ROTTERDAM];
+}
+static void kick_slot_text(char *t)      /* "7 TERROR" */
+{
+    int_text((int32_t)set.kslot % (int32_t)KICK_MEMS + 1, t + kx_len0(t));
+    text_cat(t, " ");
+    text_cat(t, kick_pre_name());
+}
+static void kick_slot(int32_t d)         /* K1 on KICK: KICK 1-20, the next or the one before; the pattern playing keeps it */
+{
+    char t[24];
+    kmem_go((set.kslot + (d > 0 ? 1u : KICK_MEMS - 1u)) % KICK_MEMS);
+    set.pat_kick[set.pattern % 16u] = (uint8_t)(set.kslot + 1u);
+    t[0] = 0;
+    kick_slot_text(t);
+    app_say("KICK", t);
+    ui.redraw |= RG_BLOCKS | RG_FOOT;
+    changed();
+}
 static uint32_t kick_pick_pos(void)      /* the built-in kick playing: its place in LOAF BREAKER's round (its LAB's
                                           * pre, kept with the settings; none: ROTTERDAM, the kick to start) */
 {
@@ -52,7 +80,8 @@ static uint32_t kick_pick_pos(void)      /* the built-in kick playing: its place
             return j;
     return 0u;
 }
-static void kick_pick(int32_t d)         /* the next or the one before (K1 on KICK, PRESETS): its sound, SYNTH, LAB */
+static void kick_pick(int32_t d)         /* PRESETS on the kick's pages: KICK n's sound the next built-in, or the one
+                                          * before (its SYNTH, LAB) */
 {
     uint32_t pos = (kick_pick_pos() + (d > 0 ? 1u : KICK_PRESETS_ON - 1u)) % KICK_PRESETS_ON, p = KICK_PRESET_ORD[pos];
     ui.kpreset = (uint8_t)pos;
@@ -202,8 +231,8 @@ static void kick_value(int i, char *t)
     t[0] = 0;
     switch (ui.kpage) {
     case KP_PICK:
-        if (i == 0)
-            text_cat(t, KICK_PRESET_NAME[KICK_PRESET_ORD[kick_pick_pos()]]);
+        if (i == 0)                      /* (the foot's: its number; the name is big above) */
+            int_text((int32_t)set.kslot % (int32_t)KICK_MEMS + 1, t);
         else if (i == 1) {
             if (KICK_TERROR(k))
                 int_text(KICK_TERROR(k), t);
@@ -259,7 +288,7 @@ static void kick_knob_turn(int i, int32_t d)
     switch (ui.kpage) {
     case KP_PICK:
         if (i == 0) {
-            kick_pick(d);
+            kick_slot(d);
             return;
         }
         if (i == 1)
@@ -383,7 +412,7 @@ static float kick_knob_f(int i)          /* the part's knob i, 0..1 (as its bar)
     const kick_layer_t *l = &k->l[ui.klayer % KICK_LAYERS];
     switch (ui.kpage) {
     case KP_PICK:
-        return i == 0 ? (float)kick_pick_pos() / (float)(KICK_PRESETS_ON - 1u) : i == 1 ? (float)KICK_TERROR(k) * 0.01f
+        return i == 0 ? (float)set.kslot / (float)(KICK_MEMS - 1u) : i == 1 ? (float)KICK_TERROR(k) * 0.01f
                : i == 2 ? k->intensity : k->volume;
     case KP_MIX:
         return k->l[i].level;
@@ -413,8 +442,11 @@ static void draw_kick(const brk_status_t *st)
     kick_part_name(kick_part(), t);
     cv_text(6, 0, &FONT_XS, t, C_GRAY);
     if (ui.kpage == KP_PICK) {           /* KICK: the kick playing, big, its knobs under it */
-        char v[16];
-        cv_text(6, 14, &FONT_L, KICK_PRESET_NAME[KICK_PRESET_ORD[kick_pick_pos()]], C_HI);
+        char v[28];
+        v[0] = 0;
+        text_cat(v, "KICK ");
+        kick_slot_text(v);
+        cv_text(6, 14, text_w(&FONT_L, v) <= 228 ? &FONT_L : &FONT_M, v, C_HI);   /* (MILLENNIUM: smaller) */
         for (i = 1; i < 4u; i++) {
             v[0] = 0;
             kick_value((int)i, v);
