@@ -360,7 +360,7 @@ static void input(void)
     } else if (bdn & 1u << B_REC) {      /* REC: record the keys and MIDI notes into the pattern while playing */
         ui.rec ^= 1u;
         app_say("REC", ui.rec ? "ON" : "OFF");
-        ui.redraw |= RG_HEAD;
+        ui.redraw |= RG_ALL;              /* (the waveform and ZOOM go red while it is on) */
     }
     if (bdn & 1u << B_ARP && btn & 1u << B_SEL) {   /* SEL + ARP: a random pattern (SEL + SAVE takes it back) */
         undo_mark(UNDO_RANDOM);              /* (the generator itself is HOME's second part) */

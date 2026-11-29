@@ -168,9 +168,9 @@ static void pad_knob_turn(int pad, int k, int32_t d)
  * 16 pixels of 6 on the screen's own grid) moving as the effect does, the knob turned last (K1-K4) with its value and
  * bar, the four knobs under it. The title and the foot are drawn when they change, the picture about 20 times a
  * second (main.c app_frame) */
-#define Z_BG RGB(234, 178, 98)
-#define Z_DIM RGB(220, 162, 84)          /* the LCD's grid */
-#define Z_INK RGB(43, 27, 12)
+#define Z_BG (ui.rec ? RGB(222, 64, 48) : RGB(234, 178, 98))     /* REC on: red (BREAK KAP FM-1) */
+#define Z_DIM (ui.rec ? RGB(204, 52, 38) : RGB(220, 162, 84))   /* the LCD's grid */
+#define Z_INK (ui.rec ? RGB(42, 8, 6) : RGB(43, 27, 12))
 #define Z_K 6                            /* a picture's pixel on the screen */
 #define Z_X 72                           /* the picture: 96 x 96 from here (on the grid) */
 #define Z_Y 66
@@ -325,7 +325,7 @@ static uint32_t z_knobs(const char **kn, char (*kv)[16], uint32_t sig)   /* K1-K
         ui.zk = 0u;
     for (i = 0; kv[ui.zk][i]; i++)
         sig = sig * 31u + (uint8_t)kv[ui.zk][i];
-    return sig * 31u + ui.zk;
+    return (sig * 31u + ui.zk) * 2u + ui.rec;   /* (REC turns it red: drawn again) */
 }
 static void draw_zoom(int pad, const brk_status_t *st, uint32_t now)
 {

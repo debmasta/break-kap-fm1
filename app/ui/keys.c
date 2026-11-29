@@ -271,7 +271,7 @@ static void draw_key(int key, const brk_status_t *st, uint32_t now)
  * playhead a bar), the knob turned last with its value and bar, K1-K4 */
 #define ZW_N 38
 #define ZW_Y 60                          /* the window: 18 cells of 6 from here, its middle at ZW_Y + 54 */
-#define Z_MID RGB(200, 140, 66)          /* not played yet */
+#define Z_MID (ui.rec ? RGB(168, 40, 30) : RGB(200, 140, 66))   /* not played yet */
 static uint8_t zw_px[ZW_N];
 static uint32_t zw_sig;
 static float key_frac(int key, int k)    /* K1-K4's setting along its range (0..1) */

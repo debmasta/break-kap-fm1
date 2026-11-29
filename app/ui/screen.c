@@ -435,7 +435,7 @@ static void draw_wave(const brk_status_t *st, const brk_break_t *b)
         }
         for (i = 0; i + 2u < 240u; i += 3u) {   /* in the panel's dots: 2 x 2 every 3 pixels (the lo-fi LCD) */
             int32_t h = wave_px[i], y;
-            uint16_t c = (int32_t)i + 1 >= lit_a && (int32_t)i + 1 < lit_z ? C_HI : C_DIM;
+            uint16_t c = (int32_t)i + 1 >= lit_a && (int32_t)i + 1 < lit_z ? (ui.rec ? C_RECW : C_HI) : C_DIM;
             if (wave_px[i + 1] > h)
                 h = wave_px[i + 1];
             if (wave_px[i + 2] > h)
