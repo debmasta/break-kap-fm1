@@ -527,12 +527,8 @@ static void input(void)
             ui.redraw |= RG_BLOCKS | RG_FOOT;
             changed();
         } else if (k == EN_PRESET && ui.page == PG_KICK) {   /* a built-in kick (its volume kept) */
-            ui.kpreset = (uint8_t)((ui.kpreset + (d > 0 ? 1u : KICK_PRESETS_ON - 1u)) % KICK_PRESETS_ON);
-            kick_preset(&set.kick, KICK_PRESET_ORD[ui.kpreset]);   /* (LOAF BREAKER's eleven, in its order, */
-            kick_extra(KICK_PRESET_ORD[ui.kpreset]);   /* with their SYNTH and KICK LAB) */
-            app_say("KICK", KICK_PRESET_NAME[KICK_PRESET_ORD[ui.kpreset]]);
-            ui.redraw |= RG_BLOCKS | RG_FOOT;
-            changed();
+            kick_pick(d);                /* (LOAF BREAKER's eleven, in its order, with their SYNTH and KICK LAB; as
+                                          * K1 on the KICK part) */
         }
         else if (k == EN_PRESET)
             pattern_pick(d);             /* elsewhere: the pattern */

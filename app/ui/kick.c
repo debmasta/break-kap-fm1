@@ -6,43 +6,65 @@
  * steps, ALGORITHM the layer, PRESETS the built-in kicks, SEL + EDIT through the FX chain or around it */
 /* BREAK KAP FM-1 (29 Nov 2026): LOAF BREAKER's kick settings after MACRO: DISTO (its TERROR), DISTO +, SCREAM (its
  * TERROR 2), SYNTH, SYNTH +, LAB, LAB + (its KICK LAB) */
-enum { KP_MIX, KP_LAYER, KP_FX, KP_MACRO, KP_DISTO, KP_DISTO2, KP_SCREAM, KP_SYNTH, KP_SYNTH2, KP_LAB, KP_LAB2, KP_OUT,
-       KPAGES };
-static const char *const KPAGE_NAME[KPAGES] = {"MIX", "LAYER", "LAYER FX", "MACRO", "DISTO", "DISTO +", "SCREAM",
-                                               "SYNTH", "SYNTH +", "LAB", "LAB +", "OUT"};
-/* the kick's parts in a row, as ALGORITHM turns through them: MIX, SUB, SUB FX, PUNCH, PUNCH FX, GRIT, GRIT FX,
+/* (and first, KICK: LOAF BREAKER's eleven kicks to pick from on K1, as its kick menu opens) */
+enum { KP_PICK, KP_MIX, KP_LAYER, KP_FX, KP_MACRO, KP_DISTO, KP_DISTO2, KP_SCREAM, KP_SYNTH, KP_SYNTH2, KP_LAB, KP_LAB2,
+       KP_OUT, KPAGES };
+static const char *const KPAGE_NAME[KPAGES] = {"KICK", "MIX", "LAYER", "LAYER FX", "MACRO", "DISTO", "DISTO +",
+                                               "SCREAM", "SYNTH", "SYNTH +", "LAB", "LAB +", "OUT"};
+/* the kick's parts in a row, as ALGORITHM turns through them: KICK, MIX, SUB, SUB FX, PUNCH, PUNCH FX, GRIT, GRIT FX,
  * CLICK, CLICK FX, then MACRO .. OUT (each a sub-page, and for a layer its layer) */
-#define KP_TAIL0 (1u + 2u * KICK_LAYERS)   /* MACRO's part */
+#define KP_TAIL0 (2u + 2u * KICK_LAYERS)   /* MACRO's part */
 #define KPARTS (KP_TAIL0 + KP_OUT - KP_MACRO + 1u)
 static uint32_t kick_part(void)
 {
-    return ui.kpage == KP_MIX ? 0u : ui.kpage >= KP_MACRO ? KP_TAIL0 + ui.kpage - KP_MACRO
-           : 1u + ui.klayer * 2u + (ui.kpage == KP_FX ? 1u : 0u);
+    return ui.kpage <= KP_MIX ? ui.kpage : ui.kpage >= KP_MACRO ? KP_TAIL0 + ui.kpage - KP_MACRO
+           : 2u + ui.klayer * 2u + (ui.kpage == KP_FX ? 1u : 0u);
 }
 static void kick_part_name(uint32_t p, char *t)
 {
-    if (p == 0u || p >= KP_TAIL0) {
-        text_cat(t, KPAGE_NAME[p == 0u ? KP_MIX : KP_MACRO + (p - KP_TAIL0) % (KP_OUT - KP_MACRO + 1u)]);
+    if (p <= 1u || p >= KP_TAIL0) {
+        text_cat(t, KPAGE_NAME[p <= 1u ? p : KP_MACRO + (p - KP_TAIL0) % (KP_OUT - KP_MACRO + 1u)]);
         return;
     }
-    text_cat(t, KICK_LAYER_NAME[(p - 1u) / 2u]);
-    if (!((p - 1u) & 1u))
+    text_cat(t, KICK_LAYER_NAME[(p - 2u) / 2u]);
+    if (!((p - 2u) & 1u))
         return;
     text_cat(t, " FX");
 }
 static void kick_part_set(uint32_t p)
 {
-    if (p == 0u)
-        ui.kpage = KP_MIX;
+    if (p <= 1u)
+        ui.kpage = (uint8_t)p;
     else if (p >= KP_TAIL0)
         ui.kpage = (uint8_t)(KP_MACRO + (p - KP_TAIL0) % (KP_OUT - KP_MACRO + 1u));
     else {
-        ui.kpage = (p - 1u) & 1u ? KP_FX : KP_LAYER;
-        ui.klayer = (uint8_t)((p - 1u) / 2u);
+        ui.kpage = (p - 2u) & 1u ? KP_FX : KP_LAYER;
+        ui.klayer = (uint8_t)((p - 2u) / 2u);
     }
     page_say();
 }
-static const char *const KN_KICK[KPAGES][4] = {{"SUB", "PUNCH", "GRIT", "CLICK"},
+static uint32_t kick_pick_pos(void)      /* the built-in kick playing: its place in LOAF BREAKER's round (its LAB's
+                                          * pre, kept with the settings; none: ROTTERDAM, the kick to start) */
+{
+    uint32_t p = set.klab.pre ? set.klab.pre - 1u : KICK_PRESET_ROTTERDAM, j;
+    for (j = 0; j < KICK_PRESETS_ON; j++)
+        if (KICK_PRESET_ORD[j] == p)
+            return j;
+    return 0u;
+}
+static void kick_pick(int32_t d)         /* the next or the one before (K1 on KICK, PRESETS): its sound, SYNTH, LAB */
+{
+    uint32_t pos = (kick_pick_pos() + (d > 0 ? 1u : KICK_PRESETS_ON - 1u)) % KICK_PRESETS_ON, p = KICK_PRESET_ORD[pos];
+    ui.kpreset = (uint8_t)pos;
+    kick_preset(&set.kick, p);
+    kick_extra(p);
+    set.klab.pre = (uint8_t)(p + 1u);
+    app_say("KICK", KICK_PRESET_NAME[p]);
+    ui.redraw |= RG_BLOCKS | RG_FOOT;
+    changed();
+}
+static const char *const KN_KICK[KPAGES][4] = {{"KICK", "DISTO", "DRIVE", "VOLUME"},
+                                               {"SUB", "PUNCH", "GRIT", "CLICK"},
                                                {"LEVEL", "PITCH", "DECAY", "TONE"},
                                                {"EFFECT", "", "", "WET"},
                                                {"SUB", "PUNCH", "GRIT", "INTENSITY"},
@@ -179,6 +201,17 @@ static void kick_value(int i, char *t)
     const kick_layer_t *l = &k->l[ui.klayer % KICK_LAYERS];
     t[0] = 0;
     switch (ui.kpage) {
+    case KP_PICK:
+        if (i == 0)
+            text_cat(t, KICK_PRESET_NAME[KICK_PRESET_ORD[kick_pick_pos()]]);
+        else if (i == 1) {
+            if (KICK_TERROR(k))
+                int_text(KICK_TERROR(k), t);
+            else
+                text_cat(t, "OFF");
+        } else
+            pct_text(i == 2 ? k->intensity : k->volume, t);
+        break;
     case KP_MIX:
         pct_text(k->l[i].level, t);
         break;
@@ -224,6 +257,18 @@ static void kick_knob_turn(int i, int32_t d)
     kick_layer_t *l = &k->l[ui.klayer % KICK_LAYERS];
     char t[16];
     switch (ui.kpage) {
+    case KP_PICK:
+        if (i == 0) {
+            kick_pick(d);
+            return;
+        }
+        if (i == 1)
+            KICK_TERROR(k) = (uint8_t)clamp((int32_t)KICK_TERROR(k) + d, 0, 100);
+        else if (i == 2)
+            k->intensity = knob_f(k->intensity, d, 0.02f, 0.0f, 1.0f);
+        else
+            k->volume = knob_f(k->volume, d, 0.02f, 0.0f, 1.0f);
+        break;
     case KP_MIX:
         k->l[i].level = knob_f(k->l[i].level, d, 0.02f, 0.0f, 1.0f);
         break;
@@ -337,6 +382,9 @@ static float kick_knob_f(int i)          /* the part's knob i, 0..1 (as its bar)
     const kick_t *k = &set.kick;
     const kick_layer_t *l = &k->l[ui.klayer % KICK_LAYERS];
     switch (ui.kpage) {
+    case KP_PICK:
+        return i == 0 ? (float)kick_pick_pos() / (float)(KICK_PRESETS_ON - 1u) : i == 1 ? (float)KICK_TERROR(k) * 0.01f
+               : i == 2 ? k->intensity : k->volume;
     case KP_MIX:
         return k->l[i].level;
     case KP_LAYER:
@@ -364,6 +412,22 @@ static void draw_kick(const brk_status_t *st)
     text_cat(t, "KICK  ");
     kick_part_name(kick_part(), t);
     cv_text(6, 0, &FONT_XS, t, C_GRAY);
+    if (ui.kpage == KP_PICK) {           /* KICK: the kick playing, big, its knobs under it */
+        char v[16];
+        cv_text(6, 14, &FONT_L, KICK_PRESET_NAME[KICK_PRESET_ORD[kick_pick_pos()]], C_HI);
+        for (i = 1; i < 4u; i++) {
+            v[0] = 0;
+            kick_value((int)i, v);
+            t[0] = 0;
+            text_cat(t, KN_KICK[KP_PICK][i]);
+            text_cat(t, " ");
+            text_cat(t, v);
+            cv_text(6 + (int32_t)(i - 1u) * 78, 38, &FONT_XS, t, C_GRAY);
+        }
+        cv_blit(0, 88);
+        draw_drums(st);
+        return;
+    }
     for (i = 0; i < 4u; i++) {           /* the part's four settings */
         int32_t x = 6 + (int32_t)i * 58;
         const char *n = kick_knob_name((int)i);
