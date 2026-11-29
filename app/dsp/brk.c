@@ -449,6 +449,15 @@ static void key_snap(const brk_break_t *b, int32_t s)
         pending_wait = (target - pos) * step_len();
 }
 
+static uint32_t pat_pads(void)           /* the pattern's own pad on the step playing (REC wrote it) */
+{
+    uint32_t r;
+    if (step < 0)
+        return 0u;
+    r = pat[(uint32_t)step % BRK_MAX_STEPS].pad;
+    return r >= 1u && r <= BRK_NPADS ? 1u << (r - 1u) : 0u;
+}
+
 static void on_step(const brk_break_t *b)
 {
     uint32_t n = loop_steps(b);
@@ -648,6 +657,8 @@ void brk_render(float *out, uint32_t n)
     float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f);
     int playing = p_playing, keep = p_keep;
     n_renders++;
+    if (playing)                         /* the pads the pattern holds on this step, with the ones held by hand */
+        pads |= pat_pads();
     if (p_swap && (!playing || !b))      /* stopped: a break waiting takes over at once */
         b = swap_now();
     if (!b || !b->len || !b->nslices) {

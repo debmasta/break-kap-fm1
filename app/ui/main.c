@@ -993,6 +993,8 @@ void app_frame(void)
     uint32_t now = plat_ms(), hdr;
     input();
     break_poll();
+    if (ui.rec && ui.pad_focus >= 0 && playing_now())
+        rec_pad(ui.pad_focus);           /* REC: the black key held, on the step playing (seq.c) */
     speak(now);                          /* (the screen reader: what this frame's input changed) */
     if (ui.touched)                      /* (the time itself: "now | 1" was a millisecond ahead half the time, and
                                           * now - idle_t then wrapped round to the demo at once) */
@@ -1396,7 +1398,7 @@ int app_expect(const char *what, int *got)
 {
     static const char *const W[] = {"page", "gpage", "kpage", "seq_lane", "fx_focus", "fx_on", "lane_kick",
                                     "lane_hat", "pattern", "brk", "brk_next", "help", "drums_chain", "lobo",
-                                    "pfx_on", "pfx_sel", "pfx_latched", "roll_pitch_x10", "demo", "fx_page",
+                                    "pfx_on", "pfx_sel", "pfx_latched", "roll_pitch_x10", "pat_pads", "fx_page",
                                     "mb_solo", "mb_thr_low", "mb_slot2_thr_low", "pfx_type", "pfx_voices",
                                     "pfx_busy", "pads", "midi_ch", "midi_out", "fx1_mix", "fx1_type", "gate",
                                     "step", "pat_next", "key", "key_n", "klen0", "n_user", "n_breaks"};
@@ -1421,7 +1423,9 @@ int app_expect(const char *what, int *got)
     v[15] = pfx_sel;
     v[16] = pfx_latched;
     v[17] = (int)(set.pads.roll_pitch * 10.0f + (set.pads.roll_pitch < 0.0f ? -0.5f : 0.5f));
-    v[18] = 0u;                          /* (the demo: gone) */
+    v[18] = 0;                           /* the steps of the pattern playing with a pad REC wrote */
+    for (i = 0; i < PAT_STEPS; i++)
+        v[18] += pat_now()->st[i][3] != 0u;
     v[19] = FXPG;
     v[20] = set.mbc[ui.fx_focus & 3u].solo;
     v[21] = (int)(brk_mb_thr_db(set.mbc[ui.fx_focus & 3u].thr[MB_LOW]) - 0.5f);   /* whole dB */

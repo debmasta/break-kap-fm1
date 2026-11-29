@@ -1,0 +1,20 @@
+# BREAK KAP FM-1: REC writes the black keys held into the pattern, which then holds them on those steps
+#   app/build/host/choppah_host tests/scenarios/recpads.txt app/build/scenarios
+wait 2600
+tap PLAY
+wait 300
+tap REC
+wait 100
+expect pat_pads 0
+key b6 down
+wait 400
+key b6 up
+wait 100
+tap REC
+wait 100
+expect pat_pads 6
+wait 2450
+expect pads 64
+shot rp_after.png
+wait 1400
+expect pads 0

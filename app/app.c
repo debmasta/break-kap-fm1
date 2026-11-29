@@ -194,7 +194,8 @@ static void changed(void)
 enum { LANE_KICK, LANE_SNARE, LANE_HAT, NLANES };
 typedef struct {
     uint8_t st[PAT_STEPS][4];            /* per step: slice + 2 (0 off, 1 follow the loop, 2.. slice 1..), pitch
-                                          * (int8), flags (bit 0 reverse, bits 1-2 ratchet - 1), 0 */
+                                          * (int8), flags (bit 0 reverse, bits 1-2 ratchet - 1), a pad held there
+                                          * (REC: PAD_* + 1, 0 none; BREAK KAP FM-1) */
     uint16_t lane[NLANES];               /* bit n: the drum hits on step n of each bar */
     uint16_t rsv;
 } pat_t;                                 /* 136 bytes */
@@ -230,7 +231,8 @@ static void pat_step_out(uint32_t k)     /* step k of the pattern playing, to th
     s.flags = (uint8_t)(b[2] & 1u ? STEP_REVERSE : 0u);
     s.ratchet = (uint8_t)(((b[2] >> 1) & 3u) + 1u);
     s.prob = 100u;
-    s.rsv[0] = s.rsv[1] = 0u;
+    s.pad = b[3] <= BRK_NPADS ? b[3] : 0u;   /* a pad REC wrote here (PAD_* + 1) */
+    s.rsv = 0u;
     brk_step_set(k, &s);
 }
 static void pat_lanes_out(void)

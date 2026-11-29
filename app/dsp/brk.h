@@ -39,7 +39,8 @@ typedef struct {
     uint8_t flags;                       /* STEP_REVERSE ... */
     uint8_t ratchet;                     /* 1..4 */
     uint8_t prob;                        /* 0..100 */
-    uint8_t rsv[2];
+    uint8_t pad;                         /* a pad held on this step (REC wrote it): PAD_* + 1, 0 none (BREAK KAP FM-1) */
+    uint8_t rsv;
 } brk_step_t;
 #define STEP_REVERSE 1u
 

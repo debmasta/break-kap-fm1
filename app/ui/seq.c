@@ -75,6 +75,18 @@ static uint32_t rec_at(uint32_t len, int bar)
         k = 0;
     return ((uint32_t)k + (st.phase > 0.5f ? 1u : 0u)) % len;
 }
+/* REC (BREAK KAP FM-1): a black key held while it plays is written on each step it is held over (the last pressed,
+ * if several), and the pattern then holds that pad on those steps; SEL + REC clears them with the rest */
+static void rec_pad(int pad)
+{
+    uint32_t k = rec_at(pat_len(), 0);
+    uint8_t *b = pat_now()->st[k];
+    if (b[3] == (uint8_t)(pad + 1))
+        return;
+    b[3] = (uint8_t)(pad + 1);
+    pat_step_out(k);
+    set_dirty = 1u;
+}
 static void rec_slice(uint32_t s)
 {
     uint32_t k = rec_at(pat_len(), 0);
@@ -156,7 +168,7 @@ static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else the
         for (k = 0; k < PAT_STEPS; k++)
             if (!lane_only || k / 16u == ui.seq_lane) {
                 p->st[k][0] = 1u;
-                p->st[k][1] = p->st[k][2] = 0u;
+                p->st[k][1] = p->st[k][2] = p->st[k][3] = 0u;   /* (and the pads REC wrote) */
             }
     if (!lane_only)
         p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = 0u;
