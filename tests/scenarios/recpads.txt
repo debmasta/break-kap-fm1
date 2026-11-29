@@ -31,3 +31,19 @@ wait 2950
 expect pads 128
 wait 600
 expect pads 0
+# SEL + REC (off SEQ) clears what REC wrote, the pads, and keeps the drum lanes (BREAK KAP FM-1, 30 Nov 2026)
+tap REC
+wait 300
+midi USB 90 24 64
+wait 50
+midi USB 80 24 00
+wait 300
+tap REC
+wait 100
+expect pat_pads 5
+press SEL
+tap REC
+release SEL
+wait 100
+expect pat_pads 0
+expect lane_kick 1024

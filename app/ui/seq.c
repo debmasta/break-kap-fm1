@@ -176,7 +176,8 @@ static void seq_key(uint32_t i)          /* a white key on SEQ: the step to edit
     say_int("STEP", (int32_t)ui.seq_step + 1, "");
     ui.redraw |= RG_BLOCKS | RG_FOOT;
 }
-static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else the whole pattern */
+static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else what REC writes: the slices and the black keys
+                                          * (the drum lanes kept: BREAK KAP FM-1) */
 {
     pat_t *p = pat_now();
     uint32_t k;
@@ -186,11 +187,9 @@ static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else the
             if (!lane_only || k / 16u == ui.seq_lane) {
                 p->st[k][0] = 1u;
                 p->st[k][1] = p->st[k][3] = 0u;   /* (and the pads REC wrote; the hat's OPEN marks kept but */
-                p->st[k][2] &= lane_only ? 0x40u : 0u;   /* with the whole pattern) */
+                p->st[k][2] &= 0x40u;    /* the drums' lanes kept) */
             }
-    if (!lane_only)
-        p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = p->lane[LANE_CLAP] = 0u;
-    else if (ui.seq_lane >= SL_KICK) {
+    if (lane_only && ui.seq_lane >= SL_KICK) {
         p->lane[ui.seq_lane - SL_KICK] = 0u;
         if (ui.seq_lane == SL_HAT)
             for (k = 0; k < 16u; k++)
@@ -198,7 +197,7 @@ static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else the
     }
     pat_apply();
     set_dirty = 1u;
-    app_say("CLEARED", lane_only ? SEQ_LANE_NAME[ui.seq_lane] : "PATTERN");
+    app_say("CLEARED", lane_only ? SEQ_LANE_NAME[ui.seq_lane] : "SLICES AND PADS");
     ui.redraw |= RG_BLOCKS | RG_FOOT;
 }
 static void seq_value(int i, char *t)    /* the step edited: SLICE, PITCH, HITS, REVERSE */
