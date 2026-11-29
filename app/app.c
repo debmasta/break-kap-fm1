@@ -936,7 +936,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                     click_hi[nclick++] = idx[k] == 0u;
                 }
                 uint32_t w = (ls >> idx[k] & 1u) << PV_SNARE | (lc >> idx[k] & 1u) << PV_CLAP |
-                             (lh >> idx[k] & 1u) << (ho >> idx[k] & 1u ? PV_STAB : PV_HAT);   /* (open: PV_STAB) */
+                             (lh >> idx[k] & 1u) << PV_HAT |
+                             (lh >> idx[k] & ho >> idx[k] & 1u) << PV_STAB;   /* (open: the hat's bit and PV_STAB's) */
                 if (lk >> idx[k] & 1u)
                     ka[nk++] = off[k];
                 if (w) {
