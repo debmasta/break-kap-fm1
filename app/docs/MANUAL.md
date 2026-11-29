@@ -149,7 +149,7 @@ Beside the eight built in, the FM-1 holds one break of your own. Make it on the 
 Your break is **break 1** (the built-in ones follow) and **the break CHOPPAH starts with** every time it is switched
 on. Sending another replaces it. Connected, the page reads the break on the FM-1 back: you see and hear what is on it,
 and can delete it (the built-in breaks stay). A break of your own is two bars and at most 56 KB: breaks under
-99.4 BPM are kept at a slightly lower sample rate to fit. It stays through updates of CHOPPAH, and RESET ALL keeps it.
+129 BPM are kept at a slightly lower sample rate to fit. It stays through updates of CHOPPAH, and RESET ALL keeps it.
 
 ### Tap tempo
 

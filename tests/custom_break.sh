@@ -18,7 +18,7 @@ wait 2600
 tap HOME
 wait 300
 expect n_user 0
-expect n_breaks 8
+expect n_breaks 7
 sysex_out
 sysex F0 7D 43 48 01 F7
 wait 50
@@ -35,7 +35,7 @@ S
 python3 tools/cu_frames.py "$W" 99.81 "LIFE COULD" | tail -n +2
 cat <<'S'
 expect n_user 1
-expect n_breaks 9
+expect n_breaks 8
 expect brk 0
 shot cu_loaded.png
 tap PLAY
@@ -63,7 +63,7 @@ sysex_log off
 sysex F0 7D 43 48 06 F7
 wait 300
 expect n_user 0
-expect n_breaks 8
+expect n_breaks 7
 expect brk 0
 S
 } > "$O/custom.txt"

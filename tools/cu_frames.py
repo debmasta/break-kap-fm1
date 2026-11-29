@@ -28,7 +28,8 @@ def frame(cmd, data=b""):
 
 
 def bank(wav, bpm, name):
-    args = argparse.Namespace(bars=2, slices=16, break_slices=16, rate=22050, transients=True, loudness=-16.0,
+    r = min(22050, int(pb.BANK_MAX_LEN // (2 * 240.0 / float(bpm))))   # (as the page: a slow break at a lower rate)
+    args = argparse.Namespace(bars=2, slices=16, break_slices=16, rate=r, transients=True, loudness=-16.0,
                               name_prefix="")
     return pb.build_bank([pb.prepare(f"{wav}:{bpm}:2:{name}", args)])
 

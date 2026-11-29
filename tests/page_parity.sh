@@ -17,11 +17,12 @@ x, rate = pb.read_wav("breaks/classics/rotary_connection_life_could.wav")
 bpm = 99.81
 x = x[:int(round(rate * 240.0 / bpm * 2))]
 lv, _, _ = pb.level(x, rate, -16.0)
-args = argparse.Namespace(bars=2, slices=16, break_slices=16, rate=22050, transients=True, loudness=-16.0, name_prefix="")
+r = min(22050, int(pb.BANK_MAX_LEN // (2 * 240.0 / bpm)))   # (as the page: a slow break at a lower rate, to fit)
+args = argparse.Namespace(bars=2, slices=16, break_slices=16, rate=r, transients=True, loudness=-16.0, name_prefix="")
 s = pb.prepare(f"breaks/classics/rotary_connection_life_could.wav:{bpm}:2:LIFE COULD", args)
 img = pb.build_bank([s])
 json.dump({"x": x[::1], "rate": rate, "level": lv, "pcm": s["pcm"], "slices": s["slices"], "bpm": bpm,
-           "hex": img.hex()}, open(f"{o}/py.json", "w"))
+           "r": r, "hex": img.hex()}, open(f"{o}/py.json", "w"))
 P
 node - "$O" <<'N'
 const fs = require("fs"), o = process.argv[2];
@@ -36,7 +37,7 @@ if (worst > 2e-4) throw new Error("level differs by " + worst);
 const pcm = Float32Array.from(py.pcm);
 const sl = api.slicePoints(pcm, 16, true);
 if (JSON.stringify(sl) !== JSON.stringify(py.slices)) throw new Error("slices differ:\n" + sl + "\n" + py.slices);
-const img = api.buildBank({ name: "LIFE COULD", bpm: py.bpm, rate: 22050, pcm, slices: sl });
+const img = api.buildBank({ name: "LIFE COULD", bpm: py.bpm, rate: py.r, pcm, slices: sl });
 const hex = Buffer.from(img).toString("hex");
 if (hex !== py.hex) {
   let i = 0; while (hex[i] === py.hex[i]) i++;

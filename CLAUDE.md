@@ -42,7 +42,7 @@ files before it define. `app/dsp/*.c` are separate `o2` units (brk, brk_fx, kick
   the canvas is 240×60 (`APP_CANVAS_PX`), so draw in strips of ≤ 60 rows (draw_fx / draw_key draw two bands).
 - Breaks: `breaks/breaks.txt` (paths relative to `breaks/`) marks with `*` the WAVs built into the firmware;
   `./build.sh` regenerates `app/bank_data.h` (never commit it, never edit it). The bank has 400 KB (`IMAGE_CAPACITY`
-  in `tools/prep_breaks.py`) and 16 slots, a break at most `CH_PCM_MAX` 106,496 samples (pool ~326 of 344 KB). The breaks are the bank's only: brk_synth is the no-bank fallback (and
+  in `tools/prep_breaks.py`) and 16 slots, a break at most `CH_PCM_MAX` 81,920 samples (2 bars at 129.2 BPM; slower custom breaks at a lower rate; BREAK KAP FM-1). The breaks are the bank's only: brk_synth is the no-bank fallback (and
   the tests'). The breaks stay 2 bars (32 steps). One **custom break** of the player's (PRD A-60, v1.4): a bank of one slot in
   the data area at 0x97000 (14 sectors, `CU_BASE`), written over USB SysEx by the site's break manager
   (`app/site/breaks.html` -> site `breaks/`; `app_sysex` in ui/main.c: F0 7D 43 48 CMD 7-bit-packed DATA F7); present,
