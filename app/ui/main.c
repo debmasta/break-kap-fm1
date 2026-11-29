@@ -1082,7 +1082,7 @@ void app_frame(void)
         else if (ui.pad_focus >= 0)
             want = ui.pad_focus;
         if (want != ui.shown) {
-            int zw = ui.shown >= 0 && ui.shown < 100, zn = want >= 0 && want < 100;   /* ZOOM: a pad's (pads.c) */
+            int zw = ui.shown >= 0, zn = want >= 0;   /* ZOOM: a pad's (pads.c) or a white key's (keys.c) */
             if (zw && !zn) {        /* it ends: everything drawn again */
                 lcd_fill(0, 0, 240, 240, C_BLACK);
                 ui.redraw |= RG_ALL;
@@ -1124,9 +1124,12 @@ void app_frame(void)
         ui.last_hdr = hdr;
         ui.redraw |= RG_HEAD | (ui.page == PG_TAP ? RG_BLOCKS : 0);
     }
-    if (ui.shown >= 0 && ui.shown < 100) {   /* a pad held: ZOOM has the whole screen, about 20 times a second */
+    if (ui.shown >= 0) {                 /* a pad or a white key held: ZOOM has the whole screen, ~20 times a second */
         if (ui.redraw & RG_FX && (ui.zpad != ui.shown || now - ui.fx_drawn >= 45u)) {
-            draw_zoom(ui.shown, &st, now);
+            if (ui.shown >= 100)
+                draw_kzoom(ui.shown - 100, &st, now);
+            else
+                draw_zoom(ui.shown, &st, now);
             ui.fx_drawn = now;
         }
         ui.redraw = 0u;

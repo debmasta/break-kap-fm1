@@ -41,6 +41,7 @@ static void slx_knob_turn(int key, int k, int32_t d)
     else
         return;
     ui.key_turned = 1u;
+    ui.zk = (uint8_t)k;                  /* (ZOOM shows it) */
     slx_knob_value(key, k, t);
     app_say(SLX_KNOB[k], t);
     changed();
@@ -129,6 +130,7 @@ static void key_knob_turn(int key, int k, int32_t d)
     else
         return;
     ui.key_turned = 1u;
+    ui.zk = (uint8_t)k;                  /* (ZOOM shows it) */
     key_knob_value(key, k, t);
     n[0] = 0;
     text_cat(n, KEY_KNOB[k]);
@@ -261,4 +263,109 @@ static void draw_key(int key, const brk_status_t *st, uint32_t now)
 {
     draw_key_band(key, st, now, 0);
     draw_key_band(key, st, now, FX_BAND);
+}
+
+/* ------------------------------------------------------ a white key held: ZOOM --- */
+/* as a pad's (pads.c, PRD A-80): the whole screen in cream amber, SLICE n in big pixels and its length (or, FX
+ * flipped, its effect), its loop window in big pixels (38 columns of 6, the part this repeat has played dark, the
+ * playhead a bar), the knob turned last with its value and bar, K1-K4 */
+#define ZW_N 38
+#define ZW_Y 60                          /* the window: 18 cells of 6 from here, its middle at ZW_Y + 54 */
+#define Z_MID RGB(200, 140, 66)          /* not played yet */
+static uint8_t zw_px[ZW_N];
+static uint32_t zw_sig;
+static float key_frac(int key, int k)    /* K1-K4's setting along its range (0..1) */
+{
+    const brk_keyset_t *ks = &set.keys[key & 15];
+    const brk_slicefx_t *f = &set.slx[key & 15];
+    uint32_t o = 0u;
+    if (ui.key_layer)
+        return k == 0 ? (float)f->type / (float)(BRK_SLX - 1u) : k == 1 ? (float)f->amount * 0.01f
+               : k == 2 ? (float)f->tone * 0.01f : (float)f->level * 0.01f;
+    if (k == 0) {
+        while (o < BRK_KEY_LENS - 1u && BRK_KEY_ORDER[o] != ks->len)
+            o++;
+        return (float)o / (float)(BRK_KEY_LENS - 1u);
+    }
+    return k == 1 ? (float)(ks->pitch + 12) / 24.0f : k == 2 ? (float)ks->start / 15.0f
+           : (float)ks->mode / (float)(BRK_KEY_MODES - 1u);
+}
+static void draw_kzoom(int key, const brk_status_t *st, uint32_t now)
+{
+    const brk_break_t *b = brk_get_break();
+    const brk_keyset_t *ks = &set.keys[key & 15];
+    char t[24], r[24], kv[4][16];
+    const char *kn[4];
+    uint32_t sig = 0u, i, c, len, full = 100 + key != ui.zpad;
+    int32_t s, px = -1, live;
+    float lo = 0.0f, w = 1.0f;
+    (void)now;
+    t[0] = r[0] = 0;
+    text_cat(t, "SLICE ");
+    int_text(key + 1, t + 6);
+    if (ui.key_layer)
+        text_cat(r, set.slx[key & 15].type ? BRK_SLX_NAME[set.slx[key & 15].type % BRK_SLX] : "FX");
+    else if (b && b->len)
+        sixteenths_text(BRK_KEY_SLICES[ks->len % BRK_KEY_LENS] * key_sps(b), r);
+    z_upper(r);
+    for (i = 0; r[i]; i++)
+        sig = sig * 31u + (uint8_t)r[i];
+    sig = z_knobs(kn, kv, sig * 31u + (uint32_t)key);
+    if (sig != ui.zsig)
+        full = 1u;
+    if (b && b->len && b->pcm) {         /* the window's shape: each column's peak, in cells (0..8) */
+        uint32_t ws;
+        len = b->len;
+        key_window(b, key, &lo, &w);
+        ws = (uint32_t)lo ^ (uint32_t)w << 9 ^ len << 3 ^ (uint32_t)key << 27;
+        if (ws != zw_sig) {
+            uint32_t top = 1u, pks[ZW_N];
+            zw_sig = ws;
+            for (c = 0; c < ZW_N; c++) {
+                uint32_t i0 = (uint32_t)(lo + w * (float)c / (float)ZW_N);
+                uint32_t i1 = (uint32_t)(lo + w * (float)(c + 1u) / (float)ZW_N), j, stp = (i1 - i0) / 48u + 1u, pk = 0u;
+                for (j = i0; j <= i1; j += stp) {
+                    int32_t a = b->pcm[j % len];
+                    uint32_t m = (uint32_t)(a < 0 ? -a : a);
+                    if (m > pk)
+                        pk = m;
+                }
+                pks[c] = pk;
+                if (pk > top)
+                    top = pk;
+            }
+            for (c = 0; c < ZW_N; c++)   /* (as tall as the window's loudest: the screen's height) */
+                zw_px[c] = (uint8_t)(pks[c] * 17u / (2u * top));
+        }
+        live = st->key == key;
+        if (live) {
+            float rel = st->pos - lo;
+            if (rel < 0.0f)
+                rel += (float)len;
+            if (rel >= 0.0f && rel < w)
+                px = (int32_t)(rel / w * (float)ZW_N);
+        }
+    } else
+        live = 0;
+    for (s = 0; s < 240; s += 60) {
+        if (!full && (s == 0 || s == 180))
+            continue;
+        z_begin(s);
+        cv_text(8, 12, &FONT_L, t, Z_INK);
+        cv_text(232 - text_w(&FONT_M, r), 16, &FONT_M, r, Z_INK);
+        if (b && b->len && b->pcm)
+            for (c = 0; c < ZW_N; c++) {
+                int32_t h = zw_px[c] < 8u ? zw_px[c] : 8, y, x = 6 + (int32_t)c * Z_K;
+                int lit = live && px >= 0 && (st->key_rev ? (int32_t)c >= px : (int32_t)c <= px);
+                for (y = 8 - h; y <= 9 + h; y++)
+                    cv_rect(x, ZW_Y + y * Z_K, Z_K - 1, Z_K - 1, lit ? Z_INK : Z_MID);
+                if ((int32_t)c == px)    /* the playhead */
+                    cv_rect(x + 1, ZW_Y, 3, 18 * Z_K + 4, Z_INK);   /* (inside the strips drawn each frame) */
+            }
+        z_foot(kn, kv, key_frac(key, (int)ui.zk));
+        cv_oy = 0;
+        cv_blit(0, (uint32_t)s);
+    }
+    ui.zpad = (int8_t)(100 + key);
+    ui.zsig = sig;
 }

@@ -281,13 +281,58 @@ static void z_upper(char *s)
         if (*s >= 'a' && *s <= 'z')
             *s = (char)(*s - 32);
 }
+static void z_begin(int32_t s)           /* a strip of ZOOM: cream, the LCD's grid */
+{
+    int32_t x, y;
+    cv_begin(240, 60, Z_BG);
+    cv_oy = -s;
+    for (x = Z_X % Z_K - 1 + Z_K; x < 240; x += Z_K)
+        cv_rect(x, s, 1, 60, Z_DIM);
+    for (y = s; y < s + 60; y++)
+        if ((y - Z_Y) % Z_K == Z_K - 1 || (y < Z_Y && (Z_Y - y) % Z_K == 1))
+            cv_rect(0, y, 240, 1, Z_DIM);
+}
+static void z_foot(const char *const *kn, char (*kv)[16], float fr)   /* the knob shown, its bar; K1-K4 */
+{
+    uint32_t i;
+    if (kn[ui.zk]) {
+        cv_text(8, 172, &FONT_M, kn[ui.zk], Z_INK);
+        cv_text(232 - text_w(&FONT_M, kv[ui.zk]), 172, &FONT_M, kv[ui.zk], Z_INK);
+        cv_rect(8, 206, 224, 2, Z_INK);
+        if (fr >= 0.0f)
+            cv_rect(8, 201, (int32_t)(224.0f * (fr > 1.0f ? 1.0f : fr) + 0.5f), 7, Z_INK);
+    }
+    for (i = 0; i < 4u; i++) {
+        char k[3] = {'K', (char)('1' + i), 0};
+        int32_t x = 8 + (int32_t)i * 58;
+        if (!kn[i])
+            continue;
+        if (i == ui.zk) {
+            cv_rect(x - 3, 217, 22, 16, Z_INK);
+            cv_text(x, 219, &FONT_T, k, Z_BG);
+        } else
+            cv_text(x, 219, &FONT_T, k, Z_INK);
+    }
+}
+static uint32_t z_knobs(const char **kn, char (*kv)[16], uint32_t sig)   /* K1-K4 now; the signature with the shown */
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        kn[i] = foot_knob(i, kv[i]);
+        z_upper(kv[i]);
+    }
+    if (!kn[ui.zk & 3u])
+        ui.zk = 0u;
+    for (i = 0; kv[ui.zk][i]; i++)
+        sig = sig * 31u + (uint8_t)kv[ui.zk][i];
+    return sig * 31u + ui.zk;
+}
 static void draw_zoom(int pad, const brk_status_t *st, uint32_t now)
 {
     char t[24], v[16], kv[4][16];
     const char *kn[4];
     uint32_t sig = 0u, i, held = 0u, full = pad != ui.zpad;
     int32_t s, x, y;
-    float fr;
     t[0] = 0;
     text_cat(t, PAD_TITLE[pad]);
     if (pad <= PAD_ROLL32) {
@@ -298,30 +343,15 @@ static void draw_zoom(int pad, const brk_status_t *st, uint32_t now)
     for (i = 0; i < BRK_NPADS; i++)
         held += st->pads >> i & 1u;
     held = held > 1u ? held - 1u : 0u;  /* the others held with it */
-    for (i = 0; i < 4u; i++) {
-        kn[i] = foot_knob(i, kv[i]);
-        z_upper(kv[i]);
-    }
-    if (!kn[ui.zk & 3u])
-        ui.zk = 0u;
     for (i = 0; t[i]; i++)
         sig = sig * 31u + (uint8_t)t[i];
-    for (i = 0; kv[ui.zk][i]; i++)
-        sig = sig * 31u + (uint8_t)kv[ui.zk][i];
-    sig = sig * 31u + ui.zk + 8u * held;
+    sig = z_knobs(kn, kv, sig) + 8u * held;
     if (sig != ui.zsig)
         full = 1u;
-    fr = z_frac(pad, ui.zk);
     for (s = 0; s < 240; s += 60) {
         if (!full && (s == 0 || s == 180))
             continue;                    /* the title, the foot: only when they change */
-        cv_begin(240, 60, Z_BG);
-        cv_oy = -s;
-        for (x = Z_X % Z_K - 1 + Z_K; x < 240; x += Z_K)
-            cv_rect(x, s, 1, 60, Z_DIM);
-        for (y = s; y < s + 60; y++)
-            if ((y - Z_Y) % Z_K == Z_K - 1 || (y < Z_Y && (Z_Y - y) % Z_K == 1))
-                cv_rect(0, y, 240, 1, Z_DIM);
+        z_begin(s);
         cv_text(8, 12, &FONT_L, t, Z_INK);
         if (held) {
             v[0] = '+';
@@ -332,24 +362,7 @@ static void draw_zoom(int pad, const brk_status_t *st, uint32_t now)
             for (x = 0; x < 16; x++)
                 if (z_pix(pad, (int)x, (int)y, now))
                     cv_rect(Z_X + x * Z_K, Z_Y + y * Z_K, Z_K - 1, Z_K - 1, Z_INK);
-        if (kn[ui.zk]) {                 /* the knob turned last: its name, value and bar */
-            cv_text(8, 172, &FONT_M, kn[ui.zk], Z_INK);
-            cv_text(232 - text_w(&FONT_M, kv[ui.zk]), 172, &FONT_M, kv[ui.zk], Z_INK);
-            cv_rect(8, 206, 224, 2, Z_INK);
-            if (fr >= 0.0f)
-                cv_rect(8, 201, (int32_t)(224.0f * (fr > 1.0f ? 1.0f : fr) + 0.5f), 7, Z_INK);
-        }
-        for (i = 0; i < 4u; i++) {       /* K1-K4: the ones this pad has; the one shown, boxed */
-            char k[3] = {'K', (char)('1' + i), 0};
-            x = 8 + (int32_t)i * 58;
-            if (!kn[i])
-                continue;
-            if (i == ui.zk) {
-                cv_rect(x - 3, 217, 22, 16, Z_INK);
-                cv_text(x, 219, &FONT_T, k, Z_BG);
-            } else
-                cv_text(x, 219, &FONT_T, k, Z_INK);
-        }
+        z_foot(kn, kv, z_frac(pad, ui.zk));
         cv_oy = 0;
         cv_blit(0, (uint32_t)s);
     }
