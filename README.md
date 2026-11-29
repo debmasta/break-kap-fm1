@@ -135,6 +135,9 @@ MPL-2.0 ([LICENSE](LICENSE)). Built on [fm1-base](https://github.com/charlesvest
 Kuroshita (Hügelton Instruments). The generator's behaviour follows the ideas of the Amen Break Generator app and BB
 Gen; its code is new.
 
+Font: Roobert by Panic Inc., from the Playdate SDK, used under CC BY 4.0. Not modified ([app/fonts/roobert](app/fonts/roobert/NOTICE.md)).
+The small faces are Terminus (SIL OFL).
+
 M-VAVE and FM-1 are trademarks of their owners. CHOPPAH is not affiliated with M-VAVE.
 
 You can also try CHOPPAH in the browser, no flashing needed, in the free community [FM-1 Emulator](https://fm1-emulator.atst.tools/).
