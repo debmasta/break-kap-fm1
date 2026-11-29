@@ -7,6 +7,7 @@
  * presses go through a lock-free single-producer queue; parameters are single words written whole. */
 #pragma once
 #include <stdint.h>
+#include "grain.h"
 
 #define BRK_SR 44100u                    /* the render's rate */
 #define BRK_STEPS_PER_BAR 16u
@@ -79,7 +80,9 @@ extern const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS];
 #define BRK_KEY_LENS 10u                 /* 1/8 1/4 1/2 1 2 4 8 16 slices, then 1.5 and 3 (3/16 and 3/8 of the bank's
                                           * 2-bar breaks, 16 slices each: the jungle chops: added 14 Nov 2026 at the end so saved lengths keep theirs;
                                           * LENGTH turns through them in order, BRK_KEY_ORDER) */
-enum { KEY_LOOP, KEY_PINGPONG, KEY_REVERSE, KEY_ONESHOT, BRK_KEY_MODES };
+enum { KEY_LOOP, KEY_PINGPONG, KEY_REVERSE, KEY_ONESHOT, KEY_CLOUD, BRK_KEY_MODES };   /* CLOUD (BREAK KAP FM-1,
+                                          * PRD A-85): held, a grain cloud of the window (grain.h), LENGTH its zone,
+                                          * START its spot; brk_cloud its sound */
 typedef struct {
     uint8_t len;                         /* 0..BRK_KEY_LENS-1: 3 = one slice */
     int8_t pitch;                        /* -12..+12 semitones */
@@ -125,6 +128,8 @@ typedef struct {
     uint16_t key_n;                      /* repeats since the key went down */
     uint8_t key_rev;                     /* this repeat plays backwards */
     int8_t bar16;                        /* the step's place in the bar, 0..15 (as brk_step_events), -1 none yet */
+    uint8_t cloud;                       /* a key's grain cloud sounds (BREAK KAP FM-1) */
+    uint16_t grain[GRAIN_N];             /* its grains along the key's window, 1..65535 (0: silent) */
 } brk_status_t;
 
 void brk_init(void);
@@ -167,6 +172,8 @@ void brk_sends(float *echo, float *verb);
 void brk_pad(int pad, int down);
 void brk_gen(const brk_gen_t *g);
 void brk_padset_defaults(brk_padset_t *p);
+void brk_cloud(const grain_set_t *g);   /* the CLOUD keys' sound (a word; main loop) */
+void brk_cloud_defaults(grain_set_t *g);
 void brk_padset(const brk_padset_t *p);  /* main loop; the render follows it at once, also while a pad is held */
 void brk_seed(uint32_t seed);
 

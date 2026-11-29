@@ -30,6 +30,11 @@ static volatile uint32_t p_slx[BRK_KEYS];    /* each slice's effect, a brk_slice
 typedef union { uint32_t w; brk_slicefx_t f; } slxword_t;
 const char *const BRK_SLX_NAME[BRK_SLX] = {"OFF", "LO-PASS", "HI-PASS", "CRUNCH", "DRIVE", "RING MOD", "ECHO", "VERB"};
 static float *send_echo, *send_verb;     /* the render's throws (brk_sends) */
+/* a CLOUD key's grains (grain.h): its sound a word, the cloud itself in the pool */
+typedef union { uint32_t w; grain_set_t g; } cloudword_t;
+static volatile uint32_t p_cloud = 50u | 20u << 8 | 30u << 16 | 40u << 24;
+static grain_cloud_t cloud BRK_POOL;
+static float cloud_lo, cloud_w = 1.0f, cloud_pitch;
 typedef union { uint32_t w; brk_keyset_t k; } keyword_t;
 
 const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS] = {"1/4", "1/8", "1/16", "1/32", "1/64", "1/8T", "1/16T", "1/32T"};
@@ -38,7 +43,7 @@ static const float ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4
 static const float GATE_STEPS[BRK_GATE_DIVS] = {2.0f, 1.0f, 0.5f};
 const float BRK_KEY_SLICES[BRK_KEY_LENS] = {0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 1.5f, 3.0f};
 const uint8_t BRK_KEY_ORDER[BRK_KEY_LENS] = {0u, 1u, 2u, 3u, 8u, 4u, 9u, 5u, 6u, 7u};
-const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};
+const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT", "CLOUD"};
 
 typedef struct { int8_t slice; uint8_t down; } kev_t;
 static kev_t q[QLEN];
@@ -323,6 +328,21 @@ static void key_begin(const brk_break_t *b, int32_t s)
     key_w = key_steps * ns;
     if (key_w < 32.0f)
         key_w = 32.0f;
+    if (key_set.mode == KEY_CLOUD) {     /* the cloud: the voices fade, the grains take over (each repeat: on as it is) */
+        int k;
+        for (k = 0; k < 2; k++)
+            if (v[k].active && v[k].amp_to > 0.0f) {
+                v[k].amp_to = 0.0f;
+                v[k].amp_step = v[k].amp / FADE_OUT;
+            }
+        cloud_lo = key_lo;
+        cloud_w = key_w;
+        cloud_pitch = (float)key_set.pitch;
+        grain_start(&cloud, 0.0f);
+        key_pitch = 0.0f;
+        return;
+    }
+    grain_stop(&cloud);
     rev = key_set.mode == KEY_REVERSE || (key_set.mode == KEY_PINGPONG && (key_n & 1u));
     rev ^= (int)((pads_now >> PAD_REVERSE) & 1u);
     hi = key_lo + key_w > (float)b->len ? (float)b->len : key_lo + key_w;
@@ -348,6 +368,7 @@ static void key_let_go(const brk_break_t *b)
 {
     voice_t *c = &v[cur];
     key_slice = -1;
+    grain_stop(&cloud);
     if (!c->active)
         return;
     c->loop = 0u;
@@ -652,8 +673,9 @@ void brk_render(float *out, uint32_t n)
 {
     const brk_break_t *b = brk_now;
     uint32_t i, pads = p_pads;
-    float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f);
+    float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f), crate = 1.0f;
     int playing = p_playing, keep = p_keep;
+    grain_src_t csrc;
     n_renders++;
     if (playing)                         /* the pads the pattern holds on this step, with the ones held by hand */
         pads |= pat_pads();
@@ -742,6 +764,16 @@ void brk_render(float *out, uint32_t n)
     if ((pads >> PAD_REVERSE) & 1u)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
+    {
+        cloudword_t cw;
+        cw.w = p_cloud;
+        csrc.pcm = b->pcm;
+        csrc.len = b->len;
+        csrc.lo = cloud_lo;
+        csrc.w = cloud_w;
+        csrc.s = cw.g;
+        crate = (float)b->rate / (float)BRK_SR * brk_exp2f((p_pitch + cloud_pitch) * (1.0f / 12.0f));
+    }
     for (i = 0; i < n; i++) {
         float acc = 0.0f, ea = 0.0f, va = 0.0f, g;
         if (playing) {
@@ -844,6 +876,10 @@ void brk_render(float *out, uint32_t n)
         }
         voice_tick(b, &v[0], inc, pf, &acc, &ea, &va);
         voice_tick(b, &v[1], inc, pf, &acc, &ea, &va);
+        if (grain_active(&cloud)) {      /* a CLOUD key's grains (the tape stop slows them too) */
+            csrc.rate = crate * tape;
+            acc += grain_tick(&cloud, &csrc);
+        }
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;
         gate_pos += 1.0f;
@@ -884,6 +920,23 @@ void brk_render(float *out, uint32_t n)
     status.key_n = (uint16_t)key_n;
     status.key_rev = (uint8_t)(v[cur].dir < 0.0f);
     status.bar16 = steps_total ? (int8_t)((steps_total - 1u) & 15u) : (int8_t)-1;
+    status.cloud = (uint8_t)(cloud.amp_to > 0.0f);
+    {
+        uint32_t k;
+        for (k = 0; k < GRAIN_N; k++) {  /* the grains along the window (wrapping round the break's end) */
+            float p = grain_where(&cloud, k), rel;
+            status.grain[k] = 0u;
+            if (p < 0.0f || !b->len)
+                continue;
+            rel = p - cloud_lo;
+            if (rel < 0.0f)
+                rel += (float)b->len;
+            if (rel < cloud_w)
+                status.grain[k] = (uint16_t)(1.0f + rel / cloud_w * 65534.0f);
+        }
+        if (status.cloud)
+            status.pos = cloud_lo + cloud.head;
+    }
 }
 
 /* -------------------------------------------------------------- main loop --- */
@@ -904,6 +957,8 @@ BRK_COLD static void pattern_defaults(void)
 BRK_COLD void brk_init(void)
 {
     pattern_defaults();
+    cloud.on = 0u;                       /* (the cloud quiet) */
+    cloud.amp = cloud.amp_to = 0.0f;
     v[0].active = v[1].active = 0u;
     v[0].loop = v[1].loop = 0u;
     step = -1;
@@ -972,6 +1027,21 @@ BRK_COLD void brk_padset_defaults(brk_padset_t *p)
 }
 
 BRK_COLD void brk_padset(const brk_padset_t *p) { p_ps = *p; }
+
+BRK_COLD void brk_cloud_defaults(grain_set_t *g)
+{
+    g->size = 50u;                       /* ~70 ms */
+    g->scatter = 20u;
+    g->drift = 30u;
+    g->texture = 40u;
+}
+
+BRK_COLD void brk_cloud(const grain_set_t *g)
+{
+    cloudword_t c;
+    c.g = *g;
+    p_cloud = c.w;
+}
 
 BRK_COLD void brk_slicefx_defaults(brk_slicefx_t *f)
 {

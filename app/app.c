@@ -87,6 +87,8 @@ typedef struct {
     perc_voice_t clap;                   /* LOAF BREAKER's CLAP (its 909 to start) */
     uint8_t kslot;                       /* the kick playing: KICK 1-20 (0..19; OBJ_KMEM keeps their sounds) */
     uint8_t pat_kick[16];                /* each pattern's kick: KICK n + 1 (0: the one playing goes on) */
+    /* (appended 29 Nov 2026, BREAK KAP FM-1, PRD A-85: the CLOUD keys' sound, a key in CLOUD held, FX) */
+    grain_set_t cloud;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -119,6 +121,7 @@ static void settings_defaults(void)
         brk_keyset_defaults(&set.keys[k]);
         brk_slicefx_defaults(&set.slx[k]);
     }
+    brk_cloud_defaults(&set.cloud);
     kick_defaults(&set.kick);
     {                                    /* (LOAF BREAKER's 909 kit: the snare, the hat, the clap) */
         perc_t pd;
@@ -335,6 +338,7 @@ static void settings_apply(void)
             brk_keyset(k, &set.keys[k]);
             brk_slicefx(k, &set.slx[k]);
         }
+        brk_cloud(&set.cloud);
     }
 }
 

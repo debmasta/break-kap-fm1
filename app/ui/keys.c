@@ -6,6 +6,27 @@
 static const char *const KEY_KNOB[4] = {"LENGTH", "PITCH", "START", "MODE"};
 static const char *const SLX_KNOB[4] = {"EFFECT", "AMOUNT", "TONE", "LEVEL"};
 static const char *const SLX_TAG[BRK_SLX] = {"", "LP", "HP", "CR", "DR", "RM", "EC", "VB"};
+/* a key in CLOUD mode (PRD A-85): its other layer is the cloud's sound (all CLOUD keys share it) */
+static const char *const CLD_KNOB[4] = {"SIZE", "SCATTER", "DRIFT", "TEXTURE"};
+static int key_cloud(int key) { return set.keys[key & 15].mode == KEY_CLOUD; }
+static const char *const *key_knobs(int key)   /* K1-K4's names on the key held, this layer */
+{
+    return !ui.key_layer ? KEY_KNOB : key_cloud(key) ? CLD_KNOB : SLX_KNOB;
+}
+static const char *key_layer_name(int key) { return key_cloud(key) ? "CLOUD" : "SLICE FX"; }
+static uint8_t *cloud_val(int k)
+{
+    return k == 0 ? &set.cloud.size : k == 1 ? &set.cloud.scatter : k == 2 ? &set.cloud.drift : &set.cloud.texture;
+}
+static void cloud_knob_value(int k, char *t)
+{
+    t[0] = 0;
+    if (k == 0) {                        /* SIZE: 10 ms * 50^(size/100) */
+        int_text((int32_t)(10.0f * brk_exp2f((float)set.cloud.size * (5.644f / 100.0f)) + 0.5f), t);
+        text_cat(t, " MS");
+    } else
+        pct_text((float)*cloud_val(k & 3) * 0.01f, t);
+}
 
 /* a key's other layer (a key held, FX): its slice's own effect, amount, tone (the filters' resonance, RING's mix)
  * and level */
@@ -13,6 +34,10 @@ static void slx_knob_value(int key, int k, char *t)
 {
     const brk_slicefx_t *f = &set.slx[key & 15];
     t[0] = 0;
+    if (key_cloud(key)) {
+        cloud_knob_value(k, t);
+        return;
+    }
     if (k == 0)
         text_cat(t, BRK_SLX_NAME[f->type < BRK_SLX ? f->type : 0]);
     else if (k == 1)
@@ -30,7 +55,10 @@ static void slx_knob_turn(int key, int k, int32_t d)
 {
     brk_slicefx_t *f = &set.slx[key & 15];
     char t[16];
-    if (k == 0)
+    if (key_cloud(key) && k >= 0 && k < 4) {
+        uint8_t *c = cloud_val(k);
+        *c = (uint8_t)clamp((int32_t)*c + d * 2, 0, 100);
+    } else if (k == 0)
         f->type = (uint8_t)clamp((int32_t)f->type + (d > 0 ? 1 : -1), 0, BRK_SLX - 1);
     else if (k == 1)
         f->amount = (uint8_t)clamp((int32_t)f->amount + d * 2, 0, 100);
@@ -43,7 +71,7 @@ static void slx_knob_turn(int key, int k, int32_t d)
     ui.key_turned = 1u;
     ui.zk = (uint8_t)k;                  /* (ZOOM shows it) */
     slx_knob_value(key, k, t);
-    app_say(SLX_KNOB[k], t);
+    app_say(key_knobs(key)[k], t);
     changed();
 }
 #define KEY_SHOW_MS 160u                 /* a key held this long (or a knob turned) takes the strip: taps don't */
@@ -161,6 +189,16 @@ static void key_window(const brk_break_t *b, int key, float *lo, float *w)   /* 
         *w = 32.0f;
 }
 
+/* a grain of the cloud in column c of n (the window's) */
+static int key_grain_at(const brk_status_t *st, uint32_t c, uint32_t n)
+{
+    uint32_t k;
+    for (k = 0; k < GRAIN_N; k++)
+        if (st->grain[k] && ((uint32_t)st->grain[k] - 1u) * n / 65535u == c)
+            return 1;
+    return 0;
+}
+
 static void draw_key_band(int key, const brk_status_t *st, uint32_t now, int32_t top)
 {
     const brk_break_t *b = brk_get_break();
@@ -210,7 +248,17 @@ static void draw_key_band(int key, const brk_status_t *st, uint32_t now, int32_t
     int_text(key + 1, v);
     text_cat(t, v);
     text_cat(t, " ");
-    if (ui.key_layer) {                  /* the effect layer: the slice's effect */
+    if (ui.key_layer && key_cloud(key)) {   /* the cloud's layer: its sound */
+        text_cat(t, "CLOUD");
+        x = cv_text(6, 0, &FONT_B, t, C_HI);
+        t[0] = 0;
+        cloud_knob_value(0, v);
+        text_cat(t, v);
+        text_cat(t, "  TEXTURE ");
+        cloud_knob_value(3, v);
+        text_cat(t, v);
+        cv_text(x + 8, 4, &FONT_XS, t, C_AMB);
+    } else if (ui.key_layer) {           /* the effect layer: the slice's effect */
         const brk_slicefx_t *sf = &set.slx[key & 15];
         text_cat(t, "FX");
         x = cv_text(6, 0, &FONT_B, t, C_HI);
@@ -235,7 +283,8 @@ static void draw_key_band(int key, const brk_status_t *st, uint32_t now, int32_t
     /* the window: played this repeat lit (from the right when backwards), the rest dim */
     for (c = 0; c < KW_N; c++) {
         int32_t h = key_px[c];
-        int lit = live && (st->key_rev ? (int32_t)c >= px : (int32_t)c <= px) && px >= 0;
+        int lit = live && (st->cloud ? key_grain_at(st, c, KW_N)
+                           : (st->key_rev ? (int32_t)c >= px : (int32_t)c <= px) && px >= 0);
         cv_rect(KW_X + (int32_t)c, FX_MID - 4 - h, 1, 2 * h + 1, lit ? C_HI : C_DIM);
     }
     for (c = 1; c <= b->nslices; c++) {  /* the slice lines inside the window */
@@ -279,6 +328,8 @@ static float key_frac(int key, int k)    /* K1-K4's setting along its range (0..
     const brk_keyset_t *ks = &set.keys[key & 15];
     const brk_slicefx_t *f = &set.slx[key & 15];
     uint32_t o = 0u;
+    if (ui.key_layer && key_cloud(key))
+        return (float)*cloud_val(k & 3) * 0.01f;
     if (ui.key_layer)
         return k == 0 ? (float)f->type / (float)(BRK_SLX - 1u) : k == 1 ? (float)f->amount * 0.01f
                : k == 2 ? (float)f->tone * 0.01f : (float)f->level * 0.01f;
@@ -303,7 +354,9 @@ static void draw_kzoom(int key, const brk_status_t *st, uint32_t now)
     t[0] = r[0] = 0;
     text_cat(t, "SLICE ");
     int_text(key + 1, t + 6);
-    if (ui.key_layer)
+    if (key_cloud(key))
+        text_cat(r, "CLOUD");
+    else if (ui.key_layer)
         text_cat(r, set.slx[key & 15].type ? BRK_SLX_NAME[set.slx[key & 15].type % BRK_SLX] : "FX");
     else if (b && b->len)
         sixteenths_text(BRK_KEY_SLICES[ks->len % BRK_KEY_LENS] * key_sps(b), r);
@@ -356,7 +409,8 @@ static void draw_kzoom(int key, const brk_status_t *st, uint32_t now)
         if (b && b->len && b->pcm)
             for (c = 0; c < ZW_N; c++) {
                 int32_t h = zw_px[c] < 8u ? zw_px[c] : 8, y, x = 6 + (int32_t)c * Z_K;
-                int lit = live && px >= 0 && (st->key_rev ? (int32_t)c >= px : (int32_t)c <= px);
+                int lit = live && (st->cloud ? key_grain_at(st, c, ZW_N)
+                                   : px >= 0 && (st->key_rev ? (int32_t)c >= px : (int32_t)c <= px));
                 for (y = 8 - h; y <= 9 + h; y++)
                     cv_rect(x, ZW_Y + y * Z_K, Z_K - 1, Z_K - 1, lit ? Z_INK : Z_MID);
                 if ((int32_t)c == px)    /* the playhead */

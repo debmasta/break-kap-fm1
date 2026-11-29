@@ -183,13 +183,30 @@ dot on its block):
 | K1 LENGTH | How long the window is, shown as music for this break | 1/8 of a slice … 16 slices (2-bar breaks: 1/64 … 2 BAR), with the jungle chops between: **3/16** after 1/8 and **3/8** after 1/4 (1.5 and 3 slices) |
 | K2 PITCH | The key's own pitch, on top of OCT | −12 … +12 semitones |
 | K3 START | Where in the slice the window starts | 0 … 94 % of the slice |
-| K4 MODE | LOOP · PING-PONG (every other repeat backwards) · REVERSE · ONE SHOT (once, then quiet while held) | |
+| K4 MODE | LOOP · PING-PONG (every other repeat backwards) · REVERSE · ONE SHOT (once, then quiet while held) · CLOUD (a grain cloud, below) | |
 
 SEL while a key is held puts its loop back to one slice, no pitch, from the start, LOOP. With several keys held the
 last one pressed loops; let it go and the lowest still held takes over. Pads still work on top: REV turns the loop
 round, ROLL and FREEZE take it over while held.
 
 ![A key held: a half-bar ping-pong loop](img/screen-keyloop.png "Key 5 held, 1/2 bar, ping-pong")
+
+### CLOUD: a key as a grain cloud
+
+Turn a key's MODE to **CLOUD** and, held, it plays its window as a cloud of grains: many short, overlapping bits of
+the break, each faded in and out. LENGTH is the zone the grains roam in, START the spot they begin at, PITCH their
+pitch. Playing, the cloud takes over while held, as a key's loop does; let go, the loop goes on. Held, press **FX**:
+K1–K4 set the cloud's sound (all CLOUD keys share it; SEL resets it):
+
+| Knob | Sets | Range |
+| --- | --- | --- |
+| K1 SIZE | The grains' length | 10 … 500 ms |
+| K2 SCATTER | How far round the spot they start | 0 (all on it) … 100 % (anywhere in the zone) |
+| K3 DRIFT | The spot walking through the zone | 0 (frozen) … 100 % (as fast as the break plays) |
+| K4 TEXTURE | Up to 50 %: thicker (1 … 8 grains over each other); above: rougher, grains detuned, some an octave off or backwards | 0 … 100 % |
+
+The screen lights the grains where they read, the bar the spot. A CLOUD key's slice effect is not on that layer:
+turn its MODE back to set it.
 
 ### Slice effects
 

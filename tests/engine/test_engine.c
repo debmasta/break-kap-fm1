@@ -592,6 +592,65 @@ static void test_styles(void)
 /* the soundboard through the dub delay: echoes after the sound has stopped */
 
 /* the white keys' own loops (brk_keyset): length, ping-pong, one shot, pitch, and the loop back after */
+/* BREAK KAP FM-1, PRD A-85: a key in CLOUD mode plays grains of its window, held; let go, they fade */
+static void test_cloud(void)
+{
+    static float buf[RATE];
+    brk_keyset_t k;
+    brk_status_t st;
+    grain_set_t g;
+    float peak, p0;
+    uint32_t i, n;
+    fresh(1);
+    brk_keyset_defaults(&k);
+    k.mode = KEY_CLOUD;
+    brk_keyset(3u, &k);
+    brk_cloud_defaults(&g);
+    brk_cloud(&g);
+    brk_key(3, 1);
+    render(buf, RATE / 10u, 0, 0, 0);
+    peak = render(buf, RATE / 2u, 0, 0, 0);
+    brk_status(&st);
+    for (i = n = 0; i < GRAIN_N; i++)
+        n += st.grain[i] != 0u;
+    CHECK(peak > 0.05f && peak < 2.0f, "cloud: a held CLOUD key sounds (peak %.3f)", peak);
+    CHECK(st.cloud && st.key == 3 && n >= 1u, "cloud: the status shows it and its grains (%u)", n);
+    g.drift = 0u;                        /* DRIFT 0: the spot stays */
+    brk_cloud(&g);
+    render(buf, BLOCK, 0, 0, 0);
+    brk_status(&st);
+    p0 = st.pos;
+    render(buf, RATE / 4u, 0, 0, 0);
+    brk_status(&st);
+    CHECK(st.pos == p0, "cloud: DRIFT 0 holds the spot (%.1f -> %.1f)", p0, st.pos);
+    g.texture = 100u;                    /* thick and rough: still in bounds */
+    g.size = 100u;
+    g.scatter = 100u;
+    brk_cloud(&g);
+    peak = render(buf, RATE / 2u, 0, 0, 0);
+    CHECK(peak > 0.05f && peak < 2.5f, "cloud: thick and rough stays in bounds (peak %.3f)", peak);
+    brk_key(3, 0);
+    render(buf, RATE / 2u, 0, 0, 0);
+    peak = render(buf, RATE / 10u, 0, 0, 0);
+    brk_status(&st);
+    CHECK(peak < 0.001f && !st.cloud, "cloud: let go, it fades to silence (peak %.4f)", peak);
+    /* playing: the cloud owns the sound while held; let go, the loop again */
+    fresh(1);
+    brk_keyset(3u, &k);
+    brk_play(1);
+    render(buf, RATE / 4u, 0, 0, 0);
+    brk_key(3, 1);
+    render(buf, RATE / 2u, 0, 0, 0);
+    brk_status(&st);
+    CHECK(st.cloud, "cloud: held while playing, the cloud plays");
+    brk_key(3, 0);
+    render(buf, RATE / 4u, 0, 0, 0);
+    peak = render(buf, RATE / 4u, 0, 0, 0);
+    brk_status(&st);
+    CHECK(!st.cloud && peak > 0.05f, "cloud: let go while playing, the loop goes on (peak %.3f)", peak);
+    brk_play(0);
+}
+
 static void test_key_loops(void)
 {
     brk_keyset_t k;
@@ -1907,6 +1966,7 @@ int main(int argc, char **argv)
     test_quantised_key();
     test_hold_loops();
     test_key_loops();
+    test_cloud();
     test_clock();
     test_keep_length();
     test_gate();

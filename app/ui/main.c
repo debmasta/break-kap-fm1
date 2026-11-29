@@ -384,7 +384,7 @@ static void input(void)
     if (bdn & 1u << B_FX && key_tuned() >= 0) {   /* FX with a key held: its knobs, loop <-> slice effect */
         ui.key_layer ^= 1u;
         ui.key_turned = 1u;
-        app_say("KEY", ui.key_layer ? "SLICE FX" : "LOOP");
+        app_say("KEY", ui.key_layer ? key_layer_name(key_tuned()) : "LOOP");
         foot_dirty = 1u;
     } else if (bdn & 1u << B_FX && btn & 1u << B_SEL && ui.page == PG_FX) {   /* SEL + FX: the slot bypassed */
         brk_fxslot_t *sl = &set.fx.slot[ui.fx_focus & 3u];
@@ -411,13 +411,15 @@ static void input(void)
             fx_next_part();              /* (an MB COMP: its next part first) */
     }
     if (bdn & 1u << B_SEL && key_tuned() >= 0) {   /* SEL while a key is held: its loop back to the defaults */
-        if (ui.key_layer)
+        if (ui.key_layer && key_cloud(key_tuned()))
+            brk_cloud_defaults(&set.cloud);
+        else if (ui.key_layer)
             brk_slicefx_defaults(&set.slx[key_tuned()]);
         else
             brk_keyset_defaults(&set.keys[key_tuned()]);
         ui.key_turned = 1u;
         changed();
-        app_say(ui.key_layer ? "SLICE FX" : "KEY", "RESET");
+        app_say(ui.key_layer ? key_layer_name(key_tuned()) : "KEY", "RESET");
     } else if (bdn & 1u << B_SEL) {      /* a press, if it comes up alone (below) */
         ui.tap_pend = 1u;
         ui.tap_t = now;
@@ -830,7 +832,7 @@ static const char *foot_knob(uint32_t i, char *t)
             slx_knob_value(ui.shown - 100, (int)i, t);
         else
             key_knob_value(ui.shown - 100, (int)i, t);
-        return ui.key_layer ? SLX_KNOB[i] : KEY_KNOB[i];
+        return key_knobs(ui.shown - 100)[i];
     }
     if (ui.shown >= 0) {                 /* a pad held: its own settings */
         name = PAD_KNOB[ui.shown][i];
@@ -918,7 +920,7 @@ static void screen_text(int all)         /* into sp_buf: the screen's name, its 
         sp_cat("KEY ");
         int_text(ui.shown - 99, t);
         sp_cat(t);
-        sp_cat(ui.key_layer ? " SLICE EFFECT" : " LOOP");
+        sp_cat(!ui.key_layer ? " LOOP" : key_cloud(ui.shown - 100) ? " CLOUD" : " SLICE EFFECT");
     } else if (ui.shown >= 0) {
         sp_cat(PAD_NAME[ui.shown % BRK_NPADS]);
         sp_cat(" PAD");
