@@ -50,9 +50,11 @@ static uint32_t kx_len0(const char *t)
         n++;
     return n;
 }
-static const char *kick_pre_name(void)   /* the built-in kick the kick playing began as (its LAB's pre) */
+static const char *kick_pre_name(void)   /* the kick the kick playing began as (its LAB's pre: a built-in, or KICK
+                                          * 12-20's own, app.c KVAR) */
 {
-    return KICK_PRESET_NAME[set.klab.pre ? (set.klab.pre - 1u) % KICK_PRESETS : KICK_PRESET_ROTTERDAM];
+    uint32_t p = set.klab.pre ? set.klab.pre - 1u : KICK_PRESET_ROTTERDAM;
+    return p < KICK_PRESETS ? KICK_PRESET_NAME[p] : KVAR[(p - KICK_PRESETS) % (KICK_MEMS - KICK_PRESETS_ON)].name;
 }
 static void kick_slot_text(char *t)      /* "7 TERROR" */
 {
@@ -446,7 +448,8 @@ static void draw_kick(const brk_status_t *st)
         v[0] = 0;
         text_cat(v, "KICK ");
         kick_slot_text(v);
-        cv_text(6, 14, text_w(&FONT_L, v) <= 228 ? &FONT_L : &FONT_M, v, C_HI);   /* (MILLENNIUM: smaller) */
+        cv_text(6, 14, text_w(&FONT_L, v) <= 228 ? &FONT_L : text_w(&FONT_M, v) <= 228 ? &FONT_M : &FONT_B, v,
+                C_HI);                   /* (MILLENNIUM: smaller) */
         for (i = 1; i < 4u; i++) {
             v[0] = 0;
             kick_value((int)i, v);

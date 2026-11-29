@@ -200,7 +200,8 @@ static void kick_extra(uint32_t p) { kick_extra_to(p, set.ksyn, &set.klab); }
  * set.kslot (set.kick and the rest are its working copy: switching away keeps its changes); they begin as the eleven
  * built-in kicks in order, then again. In the pool; SAVE keeps them (OBJ_KMEM, 3124 B) */
 #define KICK_MEMS 20u
-#define KMEM_MAGIC 0x314D4B42u           /* "BKM1" */
+#define KMEM_MAGIC 0x324D4B42u           /* "BKM2" (BKM1: KICK 12-20 the eleven again; loaded, they become these) */
+#define KMEM_MAGIC1 0x314D4B42u
 typedef struct {
     kick_t k;
     int8_t syn[KS_N];
@@ -210,16 +211,61 @@ static struct {
     uint32_t magic;
     kmem_t m[KICK_MEMS];
 } kmems PLAT_POOL;
+/* KICK 12-20: nine of the eleven made over (another drive, a rumble, a scream, another tail), each its name (its LAB's
+ * pre: KICK_PRESETS + 1 + its place) */
+typedef struct {
+    const char *name;
+    uint8_t pos;                         /* its built-in: KICK_PRESET_ORD's place */
+    uint8_t tamt, ttype, t2, t2scream, mode, amt;   /* DISTO, its TYPE, SCREAM, its SCREAM, LAB's TAIL and AMOUNT (0xFF:
+                                          * the built-in's) */
+    int8_t rum, rtime;                   /* SYNTH's RUMBLE, LENGTH */
+} kvar_t;
+#define KX 0xFFu
+static const kvar_t KVAR[KICK_MEMS - KICK_PRESETS_ON] = {
+    {"TERROR WRAP", 6, KX, 7, KX, KX, KX, KX, 0, 0},
+    {"GABBER FUZZ", 8, 45, 8, KX, KX, KX, KX, 0, 0},
+    {"909 TUBE", 0, 35, 4, KX, KX, KX, KX, 0, 0},
+    {"DEEP TECHNO", 2, KX, KX, KX, KX, KX, KX, 40, 20},
+    {"SCREAM HC", 3, KX, KX, 45, 20, KX, KX, 0, 0},
+    {"ROTTER SPLIT", 4, KX, KX, KX, KX, 2, 60, 0, 0},
+    {"DOOM CRUSH", 10, 40, 2, KX, KX, KX, KX, 0, 0},
+    {"MILLEN SINE", 9, KX, 6, KX, KX, KX, KX, 0, 0},
+    {"INDUS CHOP", 5, KX, KX, KX, KX, 4, 50, 0, 0},
+};
+static void kmem_default(uint32_t n)     /* KICK n + 1 as it begins */
+{
+    kmem_t *m = &kmems.m[n % KICK_MEMS];
+    const kvar_t *v = n >= KICK_PRESETS_ON ? &KVAR[(n - KICK_PRESETS_ON) % (KICK_MEMS - KICK_PRESETS_ON)] : 0;
+    uint32_t p = KICK_PRESET_ORD[v ? v->pos : n];
+    kick_defaults(&m->k);
+    kick_preset(&m->k, p);
+    kick_extra_to(p, m->syn, &m->lab);
+    if (!v)
+        return;
+    if (v->tamt != KX)
+        KICK_TERROR(&m->k) = v->tamt;
+    if (v->ttype != KX)
+        KICK_T_TYPE(&m->k) = v->ttype;
+    if (v->t2 != KX)
+        KICK_TERROR2(&m->k) = v->t2;
+    if (v->t2scream != KX)
+        KICK_T2_SCREAM(&m->k) = v->t2scream;
+    if (v->mode != KX)
+        m->lab.mode = v->mode;
+    if (v->amt != KX)
+        m->lab.amt = v->amt;
+    if (v->rum)
+        m->syn[KS_RUMBLE] = v->rum;
+    if (v->rtime)
+        m->syn[KS_RTIME] = v->rtime;
+    m->lab.pre = (uint8_t)(KICK_PRESETS + 1u + (n - KICK_PRESETS_ON));
+}
 static void kmem_defaults(void)
 {
     uint32_t n;
     kmems.magic = KMEM_MAGIC;
-    for (n = 0; n < KICK_MEMS; n++) {
-        uint32_t p = KICK_PRESET_ORD[n % KICK_PRESETS_ON];
-        kick_defaults(&kmems.m[n].k);
-        kick_preset(&kmems.m[n].k, p);
-        kick_extra_to(p, kmems.m[n].syn, &kmems.m[n].lab);
-    }
+    for (n = 0; n < KICK_MEMS; n++)
+        kmem_default(n);
 }
 static void kmem_keep(void)              /* the kick playing's changes into its memory */
 {
@@ -600,7 +646,14 @@ void app_init(void)
         set.brk = 0u;
     if (plat_store_load(OBJ_PAT, &pats, sizeof pats) != (int)sizeof pats || pats.magic != PAT_MAGIC)
         pat_defaults();
-    if (plat_store_load(OBJ_KMEM, &kmems, sizeof kmems) != (int)sizeof kmems || kmems.magic != KMEM_MAGIC) {
+    if (plat_store_load(OBJ_KMEM, &kmems, sizeof kmems) == (int)sizeof kmems && kmems.magic == KMEM_MAGIC1) {
+        uint32_t n;                      /* (BKM1: KICK 12-20 were the eleven again; now their own) */
+        for (n = KICK_PRESETS_ON; n < KICK_MEMS; n++)
+            if (n != set.kslot)
+                kmem_default(n);
+        kmems.magic = KMEM_MAGIC;
+    }
+    if (kmems.magic != KMEM_MAGIC) {
         kmem_defaults();                 /* (none saved yet: the eleven, and the kick playing as its memory) */
         set.kslot %= KICK_MEMS;
         kmem_keep();
