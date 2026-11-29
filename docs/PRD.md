@@ -529,11 +529,6 @@ user presets (the kick is saved with the settings), and the overload guard (E-7,
 
 ## BREAK KAP FM-1 (this fork)
 
-- The demo (B-54) is MOUSTIQUE: the label's crane fly dancing on the break, in white wire over a floor of cubes; the
-  black keys' effects move it. SPORT left the built-in bank to make room.
-- SCÈNE: HOME held 0.7 s alone shows MOUSTIQUE on the whole screen while everything still plays (keys, pads,
-  transport, pages unseen); HOME held again, back. For a projector.
-- The black keys' pictures (B-*: what a held pad shows in the middle strip) are MOUSTIQUE doing that effect (no floor),
-  the pad's name over it; CHOPPAH's own pictures are gone (flash).
-- PANTIN, a second character: flat yellow, floppy, its head a screen showing the break's waveform; HOME held: SCÈNE with
-  the character picked; again, the other one; again, back with that one kept (the saver and the pads' pictures show it).
+- No demo (B-54), no SCÈNE (29 Nov 2026): MOUSTIQUE and PANTIN were here from 18 to 29 Nov and are gone; the screen stays
+  as it is when left alone, HOME held does nothing more; a held pad shows ZOOM (A-80). The demo's scratch in the pool
+  stays (demo.c: the screen reader's text, the break manager's SysEx). SPORT left the built-in bank to make room.

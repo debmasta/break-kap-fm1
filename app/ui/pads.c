@@ -159,7 +159,7 @@ static void pad_knob_turn(int pad, int k, int32_t d)
 
 /* ---------------------------------------------------------- pad pictures --- */
 #define FX_Y 90                          /* the held pad's strip: 240 x 96 where the slice blocks are (its
-                                          * picture: MOUSTIQUE doing the effect, demo.c draw_fx) */
+                                          * picture now: ZOOM, below) */
 #define FX_MID 58                        /* (keys.c: its waveform's centre line, in the strip) */
 #define FX_BAND 48                       /* drawn in two bands of 48 rows (the canvas holds 60) */
 

@@ -224,7 +224,7 @@ static void input(void)
     kup = ui.keys & ~keys;
     if (keys != ui.keys || btn != ui.btn)
         ui.touched = 1u;                 /* (read here too between frames: app_input_only) */
-    if (ui.lobo_t || demo.on) {          /* RESET ALL's screen or the demo up: a press only ends it (app_frame) */
+    if (ui.lobo_t) {          /* RESET ALL's screen or the demo up: a press only ends it (app_frame) */
         for (i = 0; i < 16u; i++)        /* (but what is let go is let go: no key loop or pad left on) */
             if (kup >> WK[i] & 1u)
                 brk_key((int)i, 0);
@@ -305,21 +305,6 @@ static void input(void)
             ui.page = PG_HOME;
             ui.redraw |= RG_FOOT | RG_BLOCKS;
             page_say();
-        }
-    }
-    {                                    /* SCÈNE (BREAK KAP FM-1): HOME held 0.7 s alone shows MOUSTIQUE on the whole
-                                          * screen, everything else still playing; again, the other character; again, back */
-        static uint32_t home_t0;
-        static uint8_t home_long;
-        if (bdn & 1u << B_HOME) {
-            home_t0 = now;
-            home_long = 0u;
-        } else if (bdn)                  /* (another button meanwhile: a combination, not SCÈNE) */
-            home_long = 1u;
-        if (btn & 1u << B_HOME && !home_long && now - home_t0 > 700u) {
-            home_long = 1u;
-            ui.home_combo = 1u;          /* (the let-go doesn't turn PERFORM / GENERATOR) */
-            scene_next(now);
         }
     }
     if (ui.home_hold && !(btn & 1u << B_HOME)) {
@@ -563,11 +548,6 @@ static void leds(void)
     static uint8_t after_intro;
     brk_status_t st;
     uint32_t b = 0u, k = 0u, i;
-    if (demo.on) {                       /* the demo's own (demo.c) */
-        demo_leds(plat_ms());
-        after_intro = 1u;
-        return;
-    }
     if (intro_leds(plat_ms())) {         /* the start screen's own (screen.c) */
         after_intro = 1u;
         return;
@@ -967,7 +947,7 @@ static void speak(uint32_t now)
     static uint32_t ctx_was, play_was;
     static int32_t shown_was = -1;
     uint32_t ctx, play = (uint32_t)playing_now();
-    if (ann_on() && !ui.intro && !demo.on) {
+    if (ann_on() && !ui.intro) {
         ctx = ui.page | ui.gpage << 4 | ui.mpage << 6 | ui.seq_lane << 7 | ui.fx_focus << 10 | (uint32_t)FXPG << 13 |
               pfx_sel << 15 | ui.einst << 19 | ui.ppage << 21 | (uint32_t)kick_part() << 22 | ui.help << 26 |
               ui.key_layer << 27;
@@ -1017,25 +997,6 @@ void app_frame(void)
     if (ui.touched)                      /* (the time itself: "now | 1" was a millisecond ahead half the time, and
                                           * now - idle_t then wrapped round to the demo at once) */
         ui.idle_t = now;
-    if (demo.on) {                       /* the demo: until anything is touched (that touch does nothing else) */
-        if (ui.touched) {
-            ui.touched = 0u;
-            demo_end();
-        } else {
-            leds();
-            ch_bta_poll(now);
-            demo_frame(now);
-            return;
-        }
-    } else if (!ui.intro && !ui.lobo_t && !mq_scene &&
-               (int32_t)(now - ui.idle_t) > (int32_t)(playing_now() ? DEMO_IDLE_PLAY_MS : DEMO_IDLE_MS)) {
-        slices_let_go(ui.keys);
-        ui.help = 0u;
-        demo_start(now);
-        leds();
-        demo_frame(now);
-        return;
-    }
     leds();
     if (ui.intro) {                      /* any key or button opens the slicer (PLAY also starts the break) */
         if (ui.touched || now - ui.intro_t0 > 16u * INTRO_STEP + INTRO_HOLD)
@@ -1045,7 +1006,7 @@ void app_frame(void)
             return;
         }
     }
-    if ((ui.page == PG_TAP) != (ui.drawn_page == PG_TAP) && !mq_scene) {   /* into or out of TAP: the whole screen again */
+    if ((ui.page == PG_TAP) != (ui.drawn_page == PG_TAP)) {   /* into or out of TAP: the whole screen again */
         lcd_fill(0, 44, 240, 148, C_BLACK);
         ui.redraw = RG_ALL;
     }
@@ -1122,10 +1083,10 @@ void app_frame(void)
             want = ui.pad_focus;
         if (want != ui.shown) {
             int zw = ui.shown >= 0 && ui.shown < 100, zn = want >= 0 && want < 100;   /* ZOOM: a pad's (pads.c) */
-            if (zw && !zn && !mq_scene) {        /* it ends: everything drawn again */
+            if (zw && !zn) {        /* it ends: everything drawn again */
                 lcd_fill(0, 0, 240, 240, C_BLACK);
                 ui.redraw |= RG_ALL;
-            } else if (((want >= 0) != (ui.shown >= 0) || want < -1 || ui.shown < -1) && !mq_scene)
+            } else if (((want >= 0) != (ui.shown >= 0) || want < -1 || ui.shown < -1))
                 lcd_fill(0, 86, 240, 106, C_BLACK);
             if (zn && !zw)
                 ui.zpad = -1;
@@ -1162,11 +1123,6 @@ void app_frame(void)
     if (hdr != ui.last_hdr) {
         ui.last_hdr = hdr;
         ui.redraw |= RG_HEAD | (ui.page == PG_TAP ? RG_BLOCKS : 0);
-    }
-    if (mq_scene) {                      /* SCÈNE: MOUSTIQUE alone on the screen (the rest is drawn when it ends) */
-        demo_frame(now);
-        ui.redraw = 0u;
-        return;
     }
     if (ui.shown >= 0 && ui.shown < 100) {   /* a pad held: ZOOM has the whole screen, about 20 times a second */
         if (ui.redraw & RG_FX && (ui.zpad != ui.shown || now - ui.fx_drawn >= 45u)) {
@@ -1334,10 +1290,6 @@ int app_sysex(const uint8_t *p, uint32_t n)
         status_send(0u);
         return 1;
     }
-    if (demo.on)
-        demo_end();
-    if (mq_scene)                        /* (its trail and floor share the scratch) */
-        scene_toggle(0u);
     ui.idle_t = plat_ms();
     len = unpack7(p + 4, n - 4u > 600u ? 600u : n - 4u, u);
     if (cmd == 1u || cmd == 5u) {        /* INFO, READ: any time */
@@ -1466,7 +1418,7 @@ int app_expect(const char *what, int *got)
     v[15] = pfx_sel;
     v[16] = pfx_latched;
     v[17] = (int)(set.pads.roll_pitch * 10.0f + (set.pads.roll_pitch < 0.0f ? -0.5f : 0.5f));
-    v[18] = demo.on;
+    v[18] = 0u;                          /* (the demo: gone) */
     v[19] = FXPG;
     v[20] = set.mbc[ui.fx_focus & 3u].solo;
     v[21] = (int)(brk_mb_thr_db(set.mbc[ui.fx_focus & 3u].thr[MB_LOW]) - 0.5f);   /* whole dB */
