@@ -594,6 +594,47 @@ static void test_styles(void)
 /* the white keys' own loops (brk_keyset): length, ping-pong, one shot, pitch, and the loop back after */
 /* BREAK KAP FM-1, PRD A-85: a key in CLOUD mode plays grains of its window, held; let go, they fade */
 /* BREAK KAP FM-1, PRD A-86: REC's pads as played (brk_padev): a pad held from the middle of a step to the middle of another */
+/* BREAK KAP FM-1, PRD A-88: a STEP_KEY step plays its slice as its white key (here CLOUD), STEP_KEYHOLD steps hold it on */
+static void test_keystep(void)
+{
+    static float buf[BLOCK];
+    brk_keyset_t k;
+    brk_step_t e;
+    brk_status_t st;
+    uint32_t i, b, seen[6] = {0, 0, 0, 0, 0, 0}, cl = 0u;
+    float sl;
+    fresh(1);
+    brk_keyset_defaults(&k);
+    k.mode = KEY_CLOUD;
+    brk_keyset(3u, &k);
+    for (i = 0; i < 16u; i++) {
+        brk_step_get(i, &e);
+        e.on = 1u;
+        e.slice = (int8_t)(i % 4u == 0u ? 0 : BRK_NO_SLICE);
+        e.flags = 0u;
+        if (i == 4u || i == 5u || i == 6u) {
+            e.slice = 3;
+            e.flags = (uint8_t)(i == 4u ? STEP_KEY : STEP_KEY | STEP_KEYHOLD);
+        }
+        brk_step_set(i, &e);
+    }
+    brk_play(1);
+    sl = 44100.0f * 60.0f / brk_get_tempo() / 4.0f;
+    for (b = 0; b < (uint32_t)(sl * 9.0f) / BLOCK; b++) {
+        render(buf, BLOCK, 0, 0, 0);
+        brk_status(&st);
+        if (st.step >= 3 && st.step <= 8 && st.key == 3)
+            seen[st.step - 3]++;
+        if (st.step >= 4 && st.step <= 6 && st.cloud)
+            cl++;
+    }
+    CHECK(!seen[0] && seen[1] && seen[2] && seen[3] && !seen[4], "keystep: the key plays on steps 5-7 only (%u %u %u %u %u)", seen[0], seen[1], seen[2], seen[3], seen[4]);
+    CHECK(cl > 0u, "keystep: as its key, a cloud");
+    brk_play(0);
+    brk_keyset_defaults(&k);
+    brk_keyset(3u, &k);
+}
+
 static void test_padev(void)
 {
     static float buf[BLOCK];
@@ -1997,6 +2038,7 @@ int main(int argc, char **argv)
     test_key_loops();
     test_cloud();
     test_padev();
+    test_keystep();
     test_clock();
     test_keep_length();
     test_gate();

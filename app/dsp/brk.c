@@ -94,6 +94,7 @@ static float step_age;
 static brk_status_t status;
 /* the key loop (brk_keyset): the key held last loops its window, restarting every key_steps 16ths */
 static int32_t key_slice = -1;           /* the key looping, -1 none */
+static int32_t seq_key = -1;             /* that key the pattern's (a STEP_KEY step), not a hand's */
 static brk_keyset_t key_set;             /* its settings, as the repeat playing began */
 static float key_steps;                  /* its length in 16ths of the tempo */
 static float key_left;                   /* samples to the next repeat */
@@ -525,7 +526,26 @@ static void on_step(const brk_break_t *b)
         return;
     p = &pat[step];
     if (pending != BRK_NO_SLICE && pending_wait < 0.0f && steps_total >= pending_at) {   /* the snap point */
+        seq_key = -1;                    /* (a hand's key takes over) */
         key_snapped(b);
+        if (roll_arm)
+            roll_begin(b);
+        return;
+    }
+    if (seq_key >= 0 && key_slice == seq_key) {   /* the pattern's key: held on, or let go here */
+        if (p->on && (p->flags & STEP_KEYHOLD) && p->slice == seq_key) {
+            if (roll_arm)
+                roll_begin(b);
+            return;
+        }
+        key_let_go(b);
+    }
+    seq_key = -1;
+    if (key_slice < 0 && p->on && (p->flags & STEP_KEY) && p->slice >= 0 && (uint32_t)p->slice < b->nslices) {
+        key_n = 0u;                      /* the pattern presses the key: its loop, its settings, from here */
+        key_begin(b, p->slice);
+        key_left = key_steps * step_len();
+        key_slice = seq_key = p->slice;
         if (roll_arm)
             roll_begin(b);
         return;
@@ -732,6 +752,9 @@ void brk_render(float *out, uint32_t n)
     ev_cnt = 0u;
     if (was_playing && !playing) {       /* stopped: the break fades out (2 ms), but a key held loops on */
         uint32_t k;
+        if (seq_key >= 0 && key_slice == seq_key)   /* (the pattern's key: let go) */
+            key_let_go(b);
+        seq_key = -1;
         pending = BRK_NO_SLICE;
         roll_slice = -1;
         roll_arm = 0u;
@@ -752,6 +775,10 @@ void brk_render(float *out, uint32_t n)
             continue;
         if (e.down) {
             held_mask |= 1u << e.slice;
+            if (seq_key >= 0 && key_slice == seq_key) {   /* (the pattern's key gives way to the hand's) */
+                key_let_go(b);
+                seq_key = -1;
+            }
             if (playing)
                 key_snap(b, e.slice);    /* quantised: the next snap point */
             else {                       /* free play: now, looping while held */
@@ -987,6 +1014,7 @@ BRK_COLD static void pattern_defaults(void)
 BRK_COLD void brk_init(void)
 {
     pattern_defaults();
+    seq_key = -1;
     cloud.on = 0u;                       /* (the cloud quiet) */
     cloud.amp = cloud.amp_to = 0.0f;
     v[0].active = v[1].active = 0u;

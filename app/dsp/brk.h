@@ -43,6 +43,9 @@ typedef struct {
     uint16_t pads;                       /* the pads held on this step (REC wrote them): bit PAD_* (BREAK KAP FM-1) */
 } brk_step_t;
 #define STEP_REVERSE 1u
+#define STEP_KEY 2u                      /* (BREAK KAP FM-1, PRD A-88) the step plays its slice as its white key, its settings and all
+                                          * (pitch, length, start, mode, CLOUD), as if pressed there */
+#define STEP_KEYHOLD 4u                  /* ... the key held on from the step before (REC: held over it) */
 
 typedef struct {
     float complexity, anchor, roll, fill;    /* 0..1 (PRD A-10) */

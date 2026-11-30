@@ -403,6 +403,9 @@ static void pat_defaults(void)
         p->lane[LANE_KICK] = p->lane[LANE_SNARE] = p->lane[LANE_HAT] = p->lane[LANE_CLAP] = 0u;   /* the drums start empty */
     }
 }
+/* a step's byte 1: its pitch (-12..12), or (BREAK KAP FM-1, PRD A-88) 0x40 | 0x20 when held on: REC wrote a white key, the step
+ * plays the key with its settings (values 0x40..0x7F: never a pitch) */
+#define STEP_IS_KEY(v) (((v) & 0xC0u) == 0x40u)
 static uint32_t step_pads(const uint8_t *b)   /* a step's pads REC wrote (bit PAD_*) */
 {
     if (b[2] & 0x80u)
@@ -413,7 +416,7 @@ static void step_pads_put(uint8_t *b, uint32_t m)
 {
     m &= (1u << BRK_NPADS) - 1u;
     b[3] = (uint8_t)m;
-    b[2] = (uint8_t)((b[2] & 7u) | ((m >> 8) & 7u) << 3 | (m ? 0x80u : 0u));
+    b[2] = (uint8_t)((b[2] & 0x47u) | ((m >> 8) & 7u) << 3 | (m ? 0x80u : 0u));   /* (the hat's OPEN, bit 6, kept) */
 }
 static void pat_step_out(uint32_t k)     /* step k of the pattern playing, to the engine */
 {
@@ -423,6 +426,10 @@ static void pat_step_out(uint32_t k)     /* step k of the pattern playing, to th
     s.on = (uint8_t)(b[0] != 0u);
     s.pitch = (int8_t)b[1];
     s.flags = (uint8_t)(b[2] & 1u ? STEP_REVERSE : 0u);
+    if (STEP_IS_KEY(b[1])) {             /* (REC wrote a white key: played as the key) */
+        s.pitch = 0;
+        s.flags |= (uint8_t)(STEP_KEY | (b[1] & 0x20u ? STEP_KEYHOLD : 0u));
+    }
     s.ratchet = (uint8_t)(((b[2] >> 1) & 3u) + 1u);
     s.prob = 100u;
     s.pads = (uint16_t)step_pads(b);    /* the pads REC wrote here */
@@ -458,7 +465,8 @@ static void pat_read_back(void)          /* the engine's steps into the pattern 
         uint8_t *b = pats.p[set.pattern % NPAT].st[k];
         brk_step_get(k, &s);
         b[0] = (uint8_t)(!s.on ? 0u : s.slice >= 0 ? (uint32_t)s.slice + 2u : 1u);
-        b[1] = (uint8_t)s.pitch;
+        if (!STEP_IS_KEY(b[1]) || !s.on || s.slice + 2 != (int32_t)b[0])
+            b[1] = (uint8_t)s.pitch;     /* (a key step RANDOMIZE left: still the key) */
         b[2] = (uint8_t)((b[2] & 0xF8u) | (s.flags & STEP_REVERSE ? 1u : 0u) |
                          ((uint32_t)(s.ratchet ? s.ratchet - 1u : 0u) & 3u) << 1);   /* (the pads' bits kept) */
     }

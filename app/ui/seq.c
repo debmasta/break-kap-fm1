@@ -223,11 +223,46 @@ static void rec_pev_end(void)            /* REC off, or stopped, with keys still
             pev_put(i, pev_t0[i], pev_acc[i] ? pev_acc[i] : 1u, (int)(pev_er >> i & 1u), T);
     pev_held = 0u;
 }
+/* REC writes a white key as the key (PRD A-88): its step plays the key with its settings (pitch, length, start, mode, CLOUD), and
+ * the steps it was held over hold it on; let go, the next step plays again. rk: the key being written, held */
+static int8_t rk_slice = -1;
+static uint8_t rk_last;
+static uint32_t rk_midi;                 /* (the MIDI notes 48..63 held) */
 static void rec_slice(uint32_t s)
 {
     uint32_t k = rec_at(pat_len(), 0);
     pat_now()->st[k][0] = (uint8_t)(s + 2u);
+    pat_now()->st[k][1] = 0x40u;
     pat_step_out(k);
+    rk_slice = (int8_t)s;
+    rk_last = (uint8_t)k;
+    set_dirty = 1u;
+}
+static void rec_key_hold(void)           /* each frame while REC records: the key still held, on the steps it reaches */
+{
+    brk_status_t st;
+    uint32_t len = pat_len(), cur, j, s;
+    if (rk_slice < 0)
+        return;
+    s = (uint32_t)rk_slice;
+    if (!(ui.keys >> WK[s & 15u] & 1u) && !(rk_midi >> s & 1u)) {
+        rk_slice = -1;
+        return;
+    }
+    brk_status(&st);
+    if (st.step < 0 || !len)
+        return;
+    cur = (uint32_t)st.step % len;
+    if ((cur + len - rk_last) % len == 0u || (cur + len - rk_last) % len > len / 2u)
+        return;                          /* (not on yet: the press was rounded to the next step) */
+    for (j = (rk_last + 1u) % len;; j = (j + 1u) % len) {
+        pat_now()->st[j][0] = (uint8_t)(s + 2u);
+        pat_now()->st[j][1] = 0x60u;
+        pat_step_out(j);
+        if (j == cur)
+            break;
+    }
+    rk_last = (uint8_t)cur;
     set_dirty = 1u;
 }
 static int playing_now(void)
@@ -240,6 +275,7 @@ static void midi_slice(int s, int on)    /* a note 48..63: as the white key, rec
 {
     if (on && ui.rec && playing_now())
         rec_slice((uint32_t)s);
+    rk_midi = on ? rk_midi | 1u << (s & 31) : rk_midi & ~(1u << (s & 31));
     brk_key(s, on);
 }
 static void midi_drum(uint32_t l)        /* a drum note: the hit now, and with REC into its lane */
@@ -350,8 +386,12 @@ static void seq_value(int i, char *t)    /* the step edited: SLICE, PITCH, HITS,
         else
             int_text(b[0] - 1, t);
     } else if (i == 1) {
-        int_text((int8_t)b[1], t);
-        text_cat(t, " ST");
+        if (STEP_IS_KEY(b[1]))
+            text_cat(t, b[1] & 0x20u ? "KEY HELD" : "KEY");   /* (REC's: the key's own pitch; turned: a pitch again) */
+        else {
+            int_text((int8_t)b[1], t);
+            text_cat(t, " ST");
+        }
     } else if (i == 2) {
         text_cat(t, "X");
         int_text(((b[2] >> 1) & 3u) + 1, t + 1);
@@ -369,7 +409,7 @@ static void seq_turn(int i, int32_t d)
     if (i == 0)                          /* OFF, LOOP (follow the break), slices 1.. */
         b[0] = (uint8_t)clamp((int32_t)b[0] + d, 0, (int32_t)(n_slices() + 1u));
     else if (i == 1)
-        b[1] = (uint8_t)(int8_t)clamp((int8_t)b[1] + d, -12, 12);
+        b[1] = (uint8_t)(int8_t)clamp((STEP_IS_KEY(b[1]) ? 0 : (int8_t)b[1]) + d, -12, 12);
     else if (i == 2)
         b[2] = (uint8_t)((b[2] & ~6u) | (uint32_t)clamp((int32_t)((b[2] >> 1) & 3u) + (d > 0 ? 1 : -1), 0, 3) << 1);
     else

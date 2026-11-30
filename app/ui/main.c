@@ -1015,6 +1015,7 @@ void app_frame(void)
         if (ui.erase)
             rec_pads(0u, ui.erase);      /* (the pads an older firmware wrote by steps, erased too) */
         rec_pev(held, ui.erase);
+        rec_key_hold();
     } else
         rec_pev_end();
     brk_padev(pevs.iv[set.pattern % NPAT], pevs.n[set.pattern % NPAT], pat_len());
@@ -1487,6 +1488,22 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         printf("%s pads as played: %u pieces, %u 16ths of a step (%s, %s..%s)\n", bad ? "FAIL" : "  ok", (unsigned)pevs.n[p], (unsigned)tot, a, b, c);
         for (k = 0; k < pevs.n[p]; k++)
             printf("      pad %u from %u for %u\n", (unsigned)(pevs.iv[p][k] >> 19 & 15u), (unsigned)(pevs.iv[p][k] & 511u), (unsigned)(pevs.iv[p][k] >> 9 & 1023u));
+        return 1;
+    }
+    if (!strcmp(cmd, "expect_keysteps")) {   /* expect_keysteps K LO HI: the pattern's steps REC wrote as a key (K), and those holding
+                                          * it on (LO..HI) (BREAK KAP FM-1, PRD A-88) */
+        uint32_t p = set.pattern % NPAT, k, nk = 0u, nh = 0u;
+        int bad;
+        for (k = 0; k < PAT_STEPS; k++)
+            if (STEP_IS_KEY(pats.p[p].st[k][1])) {
+                if (pats.p[p].st[k][1] & 0x20u)
+                    nh++;
+                else
+                    nk++;
+            }
+        bad = (int)nk != atoi(a) || (int)nh < atoi(b) || (int)nh > atoi(c);
+        host_fails += bad ? 1 : 0;
+        printf("%s key steps: %u, holding on: %u (%s, %s..%s)\n", bad ? "FAIL" : "  ok", (unsigned)nk, (unsigned)nh, a, b, c);
         return 1;
     }
     if (!strcmp(cmd, "expect_bpm")) {    /* expect_bpm LO HI (whole BPM): the tempo the engine plays at */

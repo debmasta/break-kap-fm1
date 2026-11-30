@@ -1,0 +1,25 @@
+# BREAK KAP FM-1: REC writes a white key as the key (PRD A-88): its pitch, its mode (here CLOUD) and all; held, the steps after
+# hold it on. Played back, the pattern presses it there
+#   app/build/host/choppah_host tests/scenarios/reckey.txt app/build/scenarios
+wait 2600
+key w3 down
+wait 200
+turn K2 7 10
+turn K4 4 10
+wait 100
+key w3 up
+wait 200
+tap PLAY
+wait 300
+tap REC
+wait 100
+expect_keysteps 0 0 0
+key w3 down
+wait 330
+key w3 up
+wait 150
+expect_keysteps 1 2 5
+tap REC
+wait 3600
+shot rk_play.png
+expect_keysteps 1 2 5

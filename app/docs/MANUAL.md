@@ -268,7 +268,9 @@ or reverse), the step playing lit; the lower strip all three drum lanes.
 
 **REC** records: while it is lit and the break plays, every white key you press (on HOME and the other pages where
 the keys play slices) is written into the pattern at the step it lands on, and so are MIDI notes: 48–63 as slices,
-36 / 38 / 42 into the kick, snare and hat lanes. The black keys you hold are written as you play them: from the moment
+36 / 38 / 42 into the kick, snare and hat lanes. A white key is written as the key: played back, its step presses it there,
+with its settings as they are (pitch, length, start, mode, CLOUD), and held, the steps after hold it on (SEQ shows KEY and
+KEY HELD; turn PITCH there and it is a plain step again). The black keys you hold are written as you play them: from the moment
 you press to the moment you let go, to a 16th of a step, not rounded to steps (a quick tap is a short burst, a key held
 over two and a half steps lasts two and a half steps). REC can stay on: each pass adds to the last; SEL + a black key
 erases that pad where it is held. REC again stops. **SEL + REC** clears: on SEQ the lane shown, on any
