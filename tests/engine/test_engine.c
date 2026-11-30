@@ -593,6 +593,35 @@ static void test_styles(void)
 
 /* the white keys' own loops (brk_keyset): length, ping-pong, one shot, pitch, and the loop back after */
 /* BREAK KAP FM-1, PRD A-85: a key in CLOUD mode plays grains of its window, held; let go, they fade */
+/* BREAK KAP FM-1, PRD A-86: REC's pads as played (brk_padev): a pad held from the middle of a step to the middle of another */
+static void test_padev(void)
+{
+    static float buf[BLOCK];
+    brk_status_t st;
+    uint32_t iv[1], b, first = 0xFFFFFFFFu, last = 0u, on = 0u;
+    float sl;
+    fresh(1);
+    iv[0] = BRK_PEV(40u, 24u, PAD_FILTER);   /* step 2.5 to step 4 */
+    brk_padev(iv, 1u, 16u);
+    brk_play(1);
+    sl = 44100.0f * 60.0f / brk_get_tempo() / 4.0f;   /* a step, in samples */
+    for (b = 0; b < (uint32_t)(sl * 8.0f) / BLOCK; b++) {
+        render(buf, BLOCK, 0, 0, 0);
+        brk_status(&st);
+        if (st.pads >> PAD_FILTER & 1u) {
+            if (first == 0xFFFFFFFFu)
+                first = b;
+            last = b;
+            on++;
+        }
+    }
+    CHECK(first != 0xFFFFFFFFu, "padev: the pad played");
+    CHECK(fabsf((float)first * BLOCK / sl - 2.5f) < 0.2f, "padev: it starts mid step 3 (%.2f steps in)", (float)first * BLOCK / sl);
+    CHECK(fabsf((float)(last + 1u) * BLOCK / sl - 4.0f) < 0.2f, "padev: it ends at step 5 (%.2f)", (float)(last + 1u) * BLOCK / sl);
+    brk_padev(iv, 0u, 16u);
+    brk_play(0);
+}
+
 static void test_cloud(void)
 {
     static float buf[RATE];
@@ -1967,6 +1996,7 @@ int main(int argc, char **argv)
     test_hold_loops();
     test_key_loops();
     test_cloud();
+    test_padev();
     test_clock();
     test_keep_length();
     test_gate();

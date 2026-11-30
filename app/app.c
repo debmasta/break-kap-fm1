@@ -371,6 +371,22 @@ static struct {
     pat_t p[NPAT];
 } pats;
 _Static_assert(sizeof pats <= 3840u, "a store object holds 3840 bytes");
+/* REC's pads as played (BREAK KAP FM-1, PRD A-86): each pattern's black keys held while REC was on, each when it began and for
+ * how long in 16ths of a step (brk_padev's intervals), not rounded to its steps. In the pool; SAVE keeps them (OBJ_PEV) */
+#define PEV_MAGIC 0x31564550u            /* "PEV1" */
+static struct {
+    uint32_t magic;
+    uint8_t n[NPAT];
+    uint32_t iv[NPAT][BRK_PEV_N];
+} pevs PLAT_POOL;
+_Static_assert(sizeof pevs <= 3840u, "a store object holds 3840 bytes");
+static void pev_defaults(void)
+{
+    uint32_t i;
+    pevs.magic = PEV_MAGIC;
+    for (i = 0; i < NPAT; i++)
+        pevs.n[i] = 0u;
+}
 static volatile uint16_t lane_now[NLANES];   /* the pattern playing's lanes, for the render */
 static int8_t pat_next = -1;             /* a pattern picked while playing: it starts at the loop's end */
 
@@ -650,6 +666,8 @@ void app_init(void)
         set.brk = 0u;
     if (plat_store_load(OBJ_PAT, &pats, sizeof pats) != (int)sizeof pats || pats.magic != PAT_MAGIC)
         pat_defaults();
+    if (plat_store_load(OBJ_PEV, &pevs, sizeof pevs) != (int)sizeof pevs || pevs.magic != PEV_MAGIC)
+        pev_defaults();
     if (plat_store_load(OBJ_KMEM, &kmems, sizeof kmems) == (int)sizeof kmems && kmems.magic == KMEM_MAGIC1) {
         uint32_t n;                      /* (BKM1: KICK 12-20 were the eleven again; now their own) */
         for (n = KICK_PRESETS_ON; n < KICK_MEMS; n++)

@@ -165,6 +165,8 @@ static void reset_all(void)
     (void)plat_store_save(OBJ_SETTINGS, &set, sizeof set);
     (void)plat_store_save(OBJ_PAT, &pats, sizeof pats);
     (void)plat_store_save(OBJ_KMEM, &kmems, sizeof kmems);
+    pev_defaults();
+    (void)plat_store_save(OBJ_PEV, &pevs, sizeof pevs);
     set_dirty = 0u;
     app_say("ALL CLEARED", "");
     ui.lobo_t = plat_ms() | 1u;          /* the lobotomy screen (app_frame) */
@@ -444,7 +446,8 @@ static void input(void)
         kmem_keep();                     /* (the kick playing's changes into KICK n, saved with the rest) */
         app_say("SAVE", plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0 &&
                         plat_store_save(OBJ_PAT, &pats, sizeof pats) == 0 &&
-                        plat_store_save(OBJ_KMEM, &kmems, sizeof kmems) == 0 ? "DONE" : "FAILED");
+                        plat_store_save(OBJ_KMEM, &kmems, sizeof kmems) == 0 &&
+                        plat_store_save(OBJ_PEV, &pevs, sizeof pevs) == 0 ? "DONE" : "FAILED");
         set_dirty = 0u;
     }
     /* OCT- / OCT+: pitch in semitones, repeating faster while held; both: back to 0 */
@@ -1005,13 +1008,16 @@ void app_frame(void)
     uint32_t now = plat_ms(), hdr;
     input();
     break_poll();
-    if (ui.rec && playing_now()) {       /* REC: the black keys held onto the step playing, or erased (seq.c) */
+    if (ui.rec && playing_now()) {       /* REC: the black keys held, as they are played (when, how long), or erased (seq.c) */
         uint32_t held = 0u, i;
         for (i = 0; i < BRK_NPADS; i++)
             held |= (ui.keys >> BK[i] & 1u) << i;
-        if (held)
-            rec_pads(held & ~(uint32_t)ui.erase, ui.erase);
-    }
+        if (ui.erase)
+            rec_pads(0u, ui.erase);      /* (the pads an older firmware wrote by steps, erased too) */
+        rec_pev(held, ui.erase);
+    } else
+        rec_pev_end();
+    brk_padev(pevs.iv[set.pattern % NPAT], pevs.n[set.pattern % NPAT], pat_len());
     speak(now);                          /* (the screen reader: what this frame's input changed) */
     if (ui.touched)                      /* (the time itself: "now | 1" was a millisecond ahead half the time, and
                                           * now - idle_t then wrapped round to the demo at once) */
@@ -1400,6 +1406,19 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     }
     if (!strcmp(cmd, "bta_sim")) {       /* bta_sim: a pretend Bluetooth audio (the host has no radio) for the page */
         bta_sim_on = 1u;
+        return 1;
+    }
+    if (!strcmp(cmd, "expect_pev")) {    /* expect_pev N LO HI: the pattern's pads as REC played them, N pieces, LO..HI 16ths of
+                                          * a step in all (BREAK KAP FM-1, PRD A-86) */
+        uint32_t p = set.pattern % NPAT, k, tot = 0u;
+        int bad;
+        for (k = 0; k < pevs.n[p]; k++)
+            tot += pevs.iv[p][k] >> 9 & 1023u;
+        bad = (int)pevs.n[p] != atoi(a) || (int)tot < atoi(b) || (int)tot > atoi(c);
+        host_fails += bad ? 1 : 0;
+        printf("%s pads as played: %u pieces, %u 16ths of a step (%s, %s..%s)\n", bad ? "FAIL" : "  ok", (unsigned)pevs.n[p], (unsigned)tot, a, b, c);
+        for (k = 0; k < pevs.n[p]; k++)
+            printf("      pad %u from %u for %u\n", (unsigned)(pevs.iv[p][k] >> 19 & 15u), (unsigned)(pevs.iv[p][k] & 511u), (unsigned)(pevs.iv[p][k] >> 9 & 1023u));
         return 1;
     }
     if (!strcmp(cmd, "expect_bpm")) {    /* expect_bpm LO HI (whole BPM): the tempo the engine plays at */

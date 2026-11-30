@@ -470,6 +470,36 @@ static void key_snap(const brk_break_t *b, int32_t s)
         pending_wait = (target - pos) * step_len();
 }
 
+/* REC's pads as played (brk_padev): the ones held at this moment of the pattern, in 16ths of a step */
+static uint32_t p_pev[BRK_PEV_N] BRK_POOL;
+static volatile uint32_t p_pev_n, p_pev_steps;
+BRK_COLD void brk_padev(const uint32_t *iv, uint32_t n, uint32_t steps)
+{
+    uint32_t i;
+    if (n > BRK_PEV_N)
+        n = BRK_PEV_N;
+    p_pev_n = 0u;                        /* (the render meanwhile: none, not half of them) */
+    for (i = 0; i < n; i++)
+        p_pev[i] = iv[i];
+    p_pev_steps = steps;
+    p_pev_n = n;
+}
+static uint32_t pev_pads(void)
+{
+    uint32_t n = p_pev_n, T = p_pev_steps * 16u, i, m = 0u, t;
+    float ph;
+    if (!n || !T || step < 0)
+        return 0u;
+    ph = step_in_len ? step_age / (float)step_in_len : 0.0f;
+    t = ((uint32_t)step % p_pev_steps) * 16u + (uint32_t)(brk_clampf(ph, 0.0f, 0.999f) * 16.0f);
+    for (i = 0; i < n; i++) {
+        uint32_t w = p_pev[i], s = w & 511u, len = w >> 9 & 1023u;
+        if (len >= T || (t + T - s) % T < len)
+            m |= 1u << (w >> 19 & 15u);
+    }
+    return m & ((1u << BRK_NPADS) - 1u);
+}
+
 static uint32_t pat_pads(void)           /* the pattern's own pad on the step playing (REC wrote it) */
 {
     if (step < 0)
@@ -678,7 +708,7 @@ void brk_render(float *out, uint32_t n)
     grain_src_t csrc;
     n_renders++;
     if (playing)                         /* the pads the pattern holds on this step, with the ones held by hand */
-        pads |= pat_pads();
+        pads |= pat_pads() | pev_pads();
     if (p_swap && (!playing || !b))      /* stopped: a break waiting takes over at once */
         b = swap_now();
     if (!b || !b->len || !b->nslices) {

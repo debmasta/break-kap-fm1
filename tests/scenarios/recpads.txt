@@ -1,22 +1,27 @@
-# BREAK KAP FM-1: REC writes the black keys held into the pattern, layer on layer with REC left on; the pattern then
-# holds them on those steps; SEL + a black key erases its pad where it is held
+# BREAK KAP FM-1: REC writes the black keys held into the pattern as they are played, when and how long (16ths of a step,
+# PRD A-86), layer on layer with REC left on; the pattern then plays them so; SEL + a black key erases that much of its pad
 #   app/build/host/choppah_host tests/scenarios/recpads.txt app/build/scenarios
 wait 2600
 tap PLAY
 wait 300
 tap REC
 wait 100
-expect pat_pads 0
+expect_pev 0 0 0
 key b6 down
 wait 400
 key b6 up
-wait 400
-expect pat_pads 6
+wait 100
+expect_pev 1 64 80
+key b7 down
+wait 40
+key b7 up
+wait 100
+expect_pev 2 72 92
 key b7 down
 wait 300
 key b7 up
 wait 100
-expect pat_pads 11
+expect_pev 3 120 150
 wait 1500
 shot rp_layer.png
 press SEL
@@ -25,12 +30,10 @@ wait 600
 key b6 up
 release SEL
 wait 100
-expect pat_pads 5
+expect_pev 3 0 999
 tap REC
-wait 2950
-expect pads 128
-wait 600
-expect pads 0
+wait 3000
+expect_pev 3 0 999
 # SEL + REC (off SEQ) clears what REC wrote, the pads, and keeps the drum lanes (BREAK KAP FM-1, 30 Nov 2026)
 tap REC
 wait 300
@@ -40,10 +43,10 @@ midi USB 80 24 00
 wait 300
 tap REC
 wait 100
-expect pat_pads 5
 press SEL
 tap REC
 release SEL
 wait 100
+expect_pev 0 0 0
 expect pat_pads 0
-expect lane_kick 1024
+expect lane_kick 4

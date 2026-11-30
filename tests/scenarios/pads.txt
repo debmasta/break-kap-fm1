@@ -86,7 +86,7 @@ shot p_after.png
 expect peak_db_min -30
 tap SAVE
 wait 50
-expect store_writes 3
+expect store_writes 4
 # the roll's pitch: 0.1 semitone a detent, 0.5 turned fast, -12 .. +12 a repeat
 key b0 down
 wait 100

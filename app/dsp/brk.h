@@ -173,6 +173,12 @@ void brk_pad(int pad, int down);
 void brk_gen(const brk_gen_t *g);
 void brk_padset_defaults(brk_padset_t *p);
 void brk_cloud(const grain_set_t *g);   /* the CLOUD keys' sound (a word; main loop) */
+/* REC's pads as played (BREAK KAP FM-1, PRD A-86): the pattern's pads held by hand, each when it began and for how long, in
+ * 16ths of a step (not rounded to steps): an interval a word, bits 0-8 its start (0..511), bits 9-18 its length (1..512), bits
+ * 19-22 its pad. steps: the pattern's length (its ticks: steps * 16, the intervals round its end). Main loop */
+#define BRK_PEV_N 46u
+#define BRK_PEV(start, len, pad) ((uint32_t)(start) | (uint32_t)(len) << 9 | (uint32_t)(pad) << 19)
+void brk_padev(const uint32_t *iv, uint32_t n, uint32_t steps);
 void brk_cloud_defaults(grain_set_t *g);
 void brk_padset(const brk_padset_t *p);  /* main loop; the render follows it at once, also while a pad is held */
 void brk_seed(uint32_t seed);

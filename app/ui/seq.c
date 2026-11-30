@@ -26,6 +26,8 @@ static void hat_open_set(uint32_t i, int on)
 /* undo: a copy of the pattern taken before a change that wipes (SEL + ARP, SEL + REC, the drum lanes' FILL, CLEAR /
  * 4X4, COPY); a burst of the same change within 1.5 s is one. SEL + SAVE swaps it back in, and again swaps it out (redo) */
 static pat_t undo_pat;
+static uint32_t undo_pev[BRK_PEV_N] PLAT_POOL;   /* (and its pads as REC played them) */
+static uint8_t undo_pev_n;
 static uint8_t undo_idx = 0xFFu, undo_what;
 static uint32_t undo_t;
 static void undo_mark(uint32_t what)     /* what: which change (UNDO_*), a burst of the same one is one */
@@ -33,8 +35,12 @@ static void undo_mark(uint32_t what)     /* what: which change (UNDO_*), a burst
     uint32_t now = plat_ms();
     if (undo_idx != set.pattern % NPAT || what != undo_what || now - undo_t > 1500u) {
         undo_what = (uint8_t)what;
+        uint32_t k, p = set.pattern % NPAT;
         undo_pat = *pat_now();
-        undo_idx = (uint8_t)(set.pattern % NPAT);
+        undo_pev_n = pevs.n[p];
+        for (k = 0; k < BRK_PEV_N; k++)
+            undo_pev[k] = pevs.iv[p][k];
+        undo_idx = (uint8_t)p;
     }
     undo_t = now;
 }
@@ -49,6 +55,17 @@ static void undo_swap(void)
     t = pats.p[undo_idx];
     pats.p[undo_idx] = undo_pat;
     undo_pat = t;
+    {
+        uint32_t k, w;
+        uint8_t m = pevs.n[undo_idx];
+        pevs.n[undo_idx] = undo_pev_n;
+        undo_pev_n = m;
+        for (k = 0; k < BRK_PEV_N; k++) {
+            w = pevs.iv[undo_idx][k];
+            pevs.iv[undo_idx][k] = undo_pev[k];
+            undo_pev[k] = w;
+        }
+    }
     undo_t = 0u;                         /* (the next change takes a fresh copy) */
     if (undo_idx == set.pattern % NPAT)
         pat_apply();
@@ -103,6 +120,108 @@ static void rec_pads(uint32_t add, uint32_t erase)
     step_pads_put(b, n);
     pat_step_out(k);
     set_dirty = 1u;
+}
+/* REC's pads as played (BREAK KAP FM-1, PRD A-86): a black key held while REC records is written as it was played, when it was
+ * pressed and for how long, in 16ths of a step (brk_padev), not on whole steps; layer on layer (the same pad's pieces join),
+ * SEL + the key erases that much of it. pev_put: the pad's pieces as a mask of the pattern's ticks, the piece added or taken
+ * away, the pieces again */
+static uint16_t pev_t0[BRK_NPADS] PLAT_POOL, pev_acc[BRK_NPADS] PLAT_POOL;
+static uint16_t pev_held, pev_er, pev_last;
+static int pev_tick(uint32_t *T)         /* where the pattern is, in 16ths of a step (-1: not begun) */
+{
+    brk_status_t st;
+    uint32_t len = pat_len();
+    brk_status(&st);
+    *T = len * 16u;
+    if (st.step < 0 || !len)
+        return -1;
+    return (int)((((uint32_t)st.step % len) * 16u + (uint32_t)(brk_clampf(st.phase, 0.0f, 0.999f) * 16.0f)) % *T);
+}
+static void pev_put(uint32_t pad, uint32_t s, uint32_t len, int erase, uint32_t T)
+{
+    uint32_t bm[(PAT_STEPS * 16u + 31u) / 32u], keep[BRK_PEV_N], nk = 0u, i, k, z, run, p = set.pattern % NPAT, n = pevs.n[p], full = 0u;
+    if (!T || T > PAT_STEPS * 16u)
+        return;
+    for (i = 0; i < (T + 31u) / 32u; i++)
+        bm[i] = 0u;
+    for (i = 0; i < n; i++) {            /* (the others kept; this pad's pieces onto the mask) */
+        uint32_t w = pevs.iv[p][i], ws = (w & 511u) % T, wl = w >> 9 & 1023u;
+        if ((w >> 19 & 15u) != pad) {
+            keep[nk++] = w;
+            continue;
+        }
+        if (wl > T)
+            wl = T;
+        for (k = 0; k < wl; k++)
+            bm[(ws + k) % T / 32u] |= 1u << ((ws + k) % T % 32u);
+    }
+    if (len > T)
+        len = T;
+    for (k = 0; k < len; k++) {
+        uint32_t t = (s + k) % T;
+        if (erase)
+            bm[t / 32u] &= ~(1u << (t % 32u));
+        else
+            bm[t / 32u] |= 1u << (t % 32u);
+    }
+    for (z = 0; z < T && (bm[z / 32u] >> (z % 32u) & 1u); z++)
+        ;
+    if (z == T) {                        /* (the whole pattern) */
+        if (nk < BRK_PEV_N)
+            keep[nk++] = BRK_PEV(0u, T, pad);
+    } else
+        for (k = 1, run = 0; k <= T; k++) {   /* (from the first gap round: a piece over the end stays one) */
+            uint32_t t = (z + k) % T, on = k < T ? bm[t / 32u] >> (t % 32u) & 1u : 0u;
+            if (on)
+                run++;
+            else if (run) {
+                if (nk < BRK_PEV_N)
+                    keep[nk++] = BRK_PEV((t + T - run) % T, run, pad);
+                else
+                    full = 1u;
+                run = 0u;
+            }
+        }
+    for (i = 0; i < nk; i++)
+        pevs.iv[p][i] = keep[i];
+    pevs.n[p] = (uint8_t)nk;
+    if (full)
+        app_warn("REC", "FULL");
+    set_dirty = 1u;
+}
+static void rec_pev(uint32_t held, uint32_t erase)
+{
+    uint32_t T, i, d;
+    int t = pev_tick(&T);
+    if (t < 0)
+        return;
+    d = pev_held ? ((uint32_t)t + T - pev_last) % T : 0u;
+    for (i = 0; i < BRK_NPADS; i++) {
+        uint32_t on = held >> i & 1u, was = pev_held >> i & 1u;
+        if (on && !was) {                /* pressed: from here */
+            pev_t0[i] = (uint16_t)t;
+            pev_acc[i] = 0u;
+            pev_er = (uint16_t)((pev_er & ~(1u << i)) | (erase >> i & 1u) << i);
+        } else if (was) {
+            uint32_t a = pev_acc[i] + d;
+            pev_acc[i] = (uint16_t)(a > 0xFFFFu ? 0xFFFFu : a);
+            if (!on)                     /* let go: that long */
+                pev_put(i, pev_t0[i], pev_acc[i] ? pev_acc[i] : 1u, (int)(pev_er >> i & 1u), T);
+        }
+    }
+    pev_held = (uint16_t)held;
+    pev_last = (uint16_t)t;
+}
+static void rec_pev_end(void)            /* REC off, or stopped, with keys still held: they end there */
+{
+    uint32_t T, i;
+    if (!pev_held)
+        return;
+    (void)pev_tick(&T);
+    for (i = 0; i < BRK_NPADS; i++)
+        if (pev_held >> i & 1u)
+            pev_put(i, pev_t0[i], pev_acc[i] ? pev_acc[i] : 1u, (int)(pev_er >> i & 1u), T);
+    pev_held = 0u;
 }
 static void rec_slice(uint32_t s)
 {
@@ -195,6 +314,8 @@ static void seq_clear(int lane_only)     /* SEL + REC: on SEQ the lane, else wha
             for (k = 0; k < 16u; k++)
                 hat_open_set(k, 0);
     }
+    if (!lane_only)                      /* (the pads REC played, too) */
+        pevs.n[set.pattern % NPAT] = 0u;
     pat_apply();
     set_dirty = 1u;
     app_say("CLEARED", lane_only ? SEQ_LANE_NAME[ui.seq_lane] : "SLICES AND PADS");
