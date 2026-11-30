@@ -1,0 +1,95 @@
+# BREAK KAP FM-1: PULL (SysEx cmd 8): what the FM-1 has made, asked piece by piece (the plugin's FROM FM-1)
+#   app/build/host/choppah_host tests/scenarios/pull.txt app/build/scenarios
+wait 2600
+tap PLAY
+wait 300
+tap REC
+wait 100
+key w3 down
+wait 150
+key w3 up
+wait 200
+key b6 down
+wait 250
+key b6 up
+wait 100
+midi USB 90 24 64
+wait 50
+midi USB 80 24 00
+wait 400
+tap REC
+wait 200
+tap PLAY
+wait 200
+sysex_log /tmp/pull.bin
+sysex F0 7D 43 48 08 00 00 00 00 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 00 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 01 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 02 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 03 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 04 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 05 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 06 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 07 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 01 00 08 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 00 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 01 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 02 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 03 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 04 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 05 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 06 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 07 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 08 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 09 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 0A 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 02 00 0B 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 00 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 01 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 02 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 03 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 04 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 05 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 06 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 07 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 08 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 09 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 0A 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 0B 00 01 F7
+wait 20
+sysex F0 7D 43 48 08 00 03 00 0C 00 01 F7
+wait 20
+sysex_log off

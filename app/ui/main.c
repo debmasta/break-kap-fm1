@@ -1307,6 +1307,69 @@ static void status_send(uint32_t to)     /* to: 0 USB (the SysEx path), else the
     }
 }
 
+/* PULL (cmd 8, BREAK KAP the plugin's FROM FM-1): what the FM-1 has made, piece by piece as it is asked, any time. The ask:
+ * {what, offset (2 bytes), bytes (2, at most 256)}; the reply 0x48: {what, offset (2), the whole's size (2), the bytes}. what 0:
+ * INFO (below), 1 the 16 patterns (pats), 2 the pads as REC played them (pevs), 3 KICK 1-20 (kmems). INFO: 0-3 "FMX1", 4 its
+ * version (1), 5 the break, 6 the breaks, 7 the pattern, 8-9 the tempo x10, 10 the kick playing (KICK n - 1), 11 the patterns
+ * (16), 12 their steps (32), 13 BRK_PEV_N, 14 KICK_MEMS, 15 0, 16-17 a kick memory's size, 18-33 each pattern's kick (KICK n,
+ * 0: the one playing goes on), 34-45 the break's name, 46-47 the break's bars, 48-51 the 16ths' swing x1000 */
+static void pull_send(const uint8_t *u)
+{
+    uint8_t info[52], g[7], *f = (uint8_t *)&demo_sky;
+    const uint8_t *src;
+    uint32_t what = u[0], off = (uint32_t)u[1] | (uint32_t)u[2] << 8, len = (uint32_t)u[3] | (uint32_t)u[4] << 8, size, i, j, k;
+    const brk_break_t *b = brk_get_break();
+    if (what == 0u) {
+        const char *nm = break_name(set.brk);
+        uint32_t sw = (uint32_t)set.swing * 10u;   /* (50..75 %: 500..750) */
+        for (i = 0; i < sizeof info; i++)
+            info[i] = 0u;
+        info[0] = 'F'; info[1] = 'M'; info[2] = 'X'; info[3] = '1'; info[4] = 1u;
+        info[5] = set.brk; info[6] = (uint8_t)n_breaks; info[7] = set.pattern;
+        info[8] = (uint8_t)(set.tempo_x10 & 0xFFu); info[9] = (uint8_t)(set.tempo_x10 >> 8);
+        info[10] = set.kslot; info[11] = (uint8_t)NPAT; info[12] = (uint8_t)PAT_STEPS; info[13] = (uint8_t)BRK_PEV_N;
+        info[14] = (uint8_t)KICK_MEMS; info[16] = (uint8_t)(sizeof(kmem_t) & 0xFFu); info[17] = (uint8_t)(sizeof(kmem_t) >> 8);
+        for (i = 0; i < 16u; i++)
+            info[18u + i] = set.pat_kick[i];
+        for (i = 0; i < 12u && nm && nm[i]; i++)
+            info[34u + i] = (uint8_t)nm[i];
+        info[46] = (uint8_t)(b ? b->bars : 2u);
+        for (i = 0; i < 4u; i++)
+            info[48u + i] = (uint8_t)(sw >> (8u * i));
+        src = info;
+        size = sizeof info;
+    } else if (what == 1u) {
+        src = (const uint8_t *)&pats;
+        size = sizeof pats;
+    } else if (what == 2u) {
+        src = (const uint8_t *)&pevs;
+        size = sizeof pevs;
+    } else if (what == 3u) {
+        src = (const uint8_t *)&kmems;
+        size = sizeof kmems;
+    } else
+        return;
+    if (len > 256u)
+        len = 256u;
+    if (off > size)
+        off = size;
+    if (len > size - off)
+        len = size - off;
+    f[0] = 0xF0; f[1] = 0x7D; f[2] = 0x43; f[3] = 0x48; f[4] = 0x48u; f[5] = 0u;
+    k = 6u;
+    {
+        uint8_t h[5];
+        h[0] = (uint8_t)what; h[1] = (uint8_t)(off & 0xFFu); h[2] = (uint8_t)(off >> 8); h[3] = (uint8_t)(size & 0xFFu); h[4] = (uint8_t)(size >> 8);
+        for (i = 0; i < 5u + len; i += 7u) {   /* (the groups of 7 cross from the head into the bytes) */
+            for (j = 0; j < 7u; j++)
+                g[j] = i + j < 5u ? h[i + j] : i + j < 5u + len ? src[off + i + j - 5u] : 0u;
+            k += pack7(g, 5u + len - i < 7u ? 5u + len - i : 7u, f + k);
+        }
+    }
+    f[k++] = 0xF7;
+    (void)plat_sysex_send(f, k);
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint8_t *u = (uint8_t *)&demo_sky, a[16];
@@ -1320,6 +1383,11 @@ int app_sysex(const uint8_t *p, uint32_t n)
     }
     ui.idle_t = plat_ms();
     len = unpack7(p + 4, n - 4u > 600u ? 600u : n - 4u, u);
+    if (cmd == 8u) {                     /* PULL: any time */
+        if (len >= 5u)
+            pull_send(u);
+        return 1;
+    }
     if (cmd == 1u || cmd == 5u) {        /* INFO, READ: any time */
         if (cmd == 1u) {
             const bank_header_t *h = (const bank_header_t *)plat_data(CU_BASE);
