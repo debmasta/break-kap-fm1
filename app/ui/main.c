@@ -1310,7 +1310,8 @@ static void status_send(uint32_t to)     /* to: 0 USB (the SysEx path), else the
 
 /* PULL (cmd 8, BREAK KAP the plugin's FROM FM-1): what the FM-1 has made, piece by piece as it is asked, any time. The ask:
  * {what, offset (2 bytes), bytes (2, at most 256)}; the reply 0x48: {what, offset (2), the whole's size (2), the bytes}. what 0:
- * INFO (below), 1 the 16 patterns (pats), 2 the pads as REC played them (pevs), 3 KICK 1-20 (kmems). INFO: 0-3 "FMX1", 4 its
+ * INFO (below), 1 the 16 patterns (pats), 2 the pads as REC played them (pevs), 3 KICK 1-20 (kmems), 4 the settings (set: the
+ * kick playing as edited, the drums, the FX and their extras, the pads', keys' and slices' own, the generator). INFO: 0-3 "FMX1", 4 its
  * version (1), 5 the break, 6 the breaks, 7 the pattern, 8-9 the tempo x10, 10 the kick playing (KICK n - 1), 11 the patterns
  * (16), 12 their steps (32), 13 BRK_PEV_N, 14 KICK_MEMS, 15 0, 16-17 a kick memory's size, 18-33 each pattern's kick (KICK n,
  * 0: the one playing goes on), 34-45 the break's name, 46-47 the break's bars, 48-51 the 16ths' swing x1000 */
@@ -1348,6 +1349,9 @@ static void pull_send(const uint8_t *u)
     } else if (what == 3u) {
         src = (const uint8_t *)&kmems;
         size = sizeof kmems;
+    } else if (what == 4u) {
+        src = (const uint8_t *)&set;
+        size = sizeof set;
     } else
         return;
     if (len > 256u)
