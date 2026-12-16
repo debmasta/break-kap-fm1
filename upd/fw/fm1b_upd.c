@@ -81,7 +81,7 @@ static void upd_draw(uint32_t ms, uint32_t *sig)
         upd_cat(q, " SECTORS TO WRITE");
     }
     upd_line(120, SYS_S, b, C_WHITE);
-    upd_line(150, SYS_S, u->st == UPD_ASK ? SYS_PLAY ": INSTALL" : "", C_HI);
+    upd_line(150, SYS_S, u->st == UPD_ASK ? "PLAY: INSTALL" : "", C_HI);
     b[0] = 0;
     if (u->lost) {
         q = upd_cat(b, "LINK LOST ");
