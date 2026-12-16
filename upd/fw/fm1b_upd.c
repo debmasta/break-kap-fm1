@@ -90,11 +90,16 @@ static void upd_draw(uint32_t ms, uint32_t *sig)
     upd_line(180, SYS_S, b, C_GRAY);
 }
 
+extern uint32_t _upd_bss[] __attribute__((weak)), _upd_bss_end[] __attribute__((weak));
+
 static void upd_main(void)
 {
     static struct upd_hw hw;
-    uint32_t prev = 0, sig = 0xFFFFFFFFu, home, play;
+    uint32_t prev = 0, sig = 0xFFFFFFFFu, home, play, *z;
     char b[32];
+    for (z = _upd_bss; z < _upd_bss_end; z++)  /* the unit's RAM when the link puts it apart (app.ld .upd_bss): zeroed
+                                                * here, the boot does not */
+        *z = 0;
     lcd_fill(0, 0, 240, 240, C_BLACK);
     sys_box(0, 12, 240, SYS_B, "FLY SWITCH BT", C_HI, 1);
     sys_box(0, 210, 240, SYS_S, "HOME: BACK TO " APP_NAME, C_GRAY, 1);

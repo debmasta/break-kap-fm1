@@ -1,5 +1,5 @@
 diff --git a/device/app.ld b/device/app.ld
-index fc989fd..f579d24 100644
+index fc989fd..85232bf 100644
 --- a/device/app.ld
 +++ b/device/app.ld
 @@ -29,7 +29,12 @@ SECTIONS
@@ -16,15 +16,15 @@ index fc989fd..f579d24 100644
                *(.bt_stack_code .ble_sm_code .hci_controller_code .ble_hci_code .ble_att_code .ble_db_code
                  .classic_lmp_code .link_bulk_code .classic_rf_code .lmp_irq_code .ble_gatt_code .ble_ll_code
                  .ble_rf_code .bt_rf_code .hci_interface_code .vendor_manager_code .device_manager_code)
-@@ -46,7 +51,7 @@ SECTIONS
+@@ -46,6 +51,8 @@ SECTIONS
                                                        * images: main_fm1.c) */
      .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) *(.*_data) . = ALIGN(4); _data_end = .; } > RAM AT > XIP
      _data_load = LOADADDR(.data);
--    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) . = ALIGN(4); _bss_end = .; } > RAM
-+    .bss (NOLOAD) : { _bss_start = .; *upd_ble.o(.noinit*) *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) . = ALIGN(4); _bss_end = .; } > RAM
++    /* FLY SWITCH BT's unit's RAM (its BLE stack's), in the pool's region: RAM is full */
++    .upd_bss (NOLOAD) : { _upd_bss = .; *upd_ble.o(.noinit* .bss* .sbss* COMMON .*_bss) . = ALIGN(4); _upd_bss_end = .; } > POOL
+     .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) *(.*_bss) *(.bd_base) . = ALIGN(4); _bss_end = .; } > RAM
      .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
      .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
-     /* the cache RAM's objects (plat.h plat_cache_ram): zeroed by its test at the start, not by the boot; for an
 diff --git a/device/main_fm1.c b/device/main_fm1.c
 index 8d05485..30bd715 100644
 --- a/device/main_fm1.c
@@ -71,7 +71,7 @@ index dc3d37e..7078de1 100644
  #include "fm1_xip.h"
  #include "fm1_perf.h"
 diff --git a/tools/build.py b/tools/build.py
-index 78c3b21..5b7045a 100755
+index 78c3b21..e5667f5 100755
 --- a/tools/build.py
 +++ b/tools/build.py
 @@ -819,6 +819,8 @@ def cpu2_stack_flags():
