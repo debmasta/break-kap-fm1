@@ -78,7 +78,7 @@ index 78c3b21..5b7045a 100755
  def build_app():
      flags = [*CFLAGS, *FPU, *inc(BSP / "chip", BSP / "boards" / "fm1", SRC / "device", SRC / "include", SRC / "lib", APP, GEN,
                                   *(APP / d for d in CONF.get("include", []) + CONF.get("device_include", [])))]
-+    if CONF.get("upd_ble") and BOARD == "fm1":    # FLY SWITCH BT: the update over Bluetooth LE (upd/fw/fm1b_upd.c)
++    if CONF.get("upd_ble"):                      # FLY SWITCH BT: the update over Bluetooth LE (upd/fw/fm1b_upd.c)
 +        flags += ["-DFM1B_UPD=1", *inc((APP / CONF["upd_ble"] / "fw").resolve())]
      if BLE and OWN:                               # the own stack: its units in the unity build (device/bt_own.c)
          flags += ["-DFM1B_BLE=1", "-DFM1B_BLE_OWN=1", *inc(SRC / "bt" / "ble", SRC / "bt" / "br")]
@@ -88,7 +88,7 @@ index 78c3b21..5b7045a 100755
              objs.append(o)
              o2_units.append((f, o))
 +    upd = CONF.get("upd_ble")                     # FLY SWITCH BT: the update over Bluetooth LE's unit, first in the flash
-+    if upd and BOARD == "fm1":                    # (app.ld .upd_text): its own stack, its own headers
++    if upd:                                      # (app.ld .upd_text): its own stack, its own headers
 +        ud = (APP / upd).resolve()
 +        units.append(("cc", *CFLAGS, *FPU, *inc(ud, ud / "hal", ud / "fw"), "-c", ud / "upd_ble.c", "-o", OUT / "upd_ble.o"))
 +        objs.append(OUT / "upd_ble.o")
