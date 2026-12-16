@@ -61,11 +61,12 @@ case "$1" in
         if git -C base apply --check ../upd/fm1-base.patch 2>/dev/null; then
             git -C base apply ../upd/fm1-base.patch
             UPD=1
+            git -C base/bsp apply ../../upd/bsp.patch   # the 48 kHz resampler's state in the pool (RAM is full)
         elif ! git -C base apply -R --check ../upd/fm1-base.patch 2>/dev/null; then
             echo "build.sh: upd/fm1-base.patch does not apply to base/"; exit 1
         fi
         trap '[ -f app/build/ldr_screen.felucca.c ] && [ -n "${LS:-}" ] && cp app/build/ldr_screen.felucca.c "$LS"
-              [ -n "$UPD" ] && git -C base apply -R ../upd/fm1-base.patch' EXIT
+              [ -n "$UPD" ] && git -C base apply -R ../upd/fm1-base.patch && git -C base/bsp apply -R ../../upd/bsp.patch' EXIT
         trap 'exit 1' INT TERM ;;
 esac
 "$PY" base/tools/build.py app "$@"

@@ -1,0 +1,13 @@
+diff --git a/chip/usb.c b/chip/usb.c
+index ae2cd2c..5d93d61 100644
+--- a/chip/usb.c
++++ b/chip/usb.c
+@@ -343,7 +343,7 @@ static struct {
+ #if FELUCCA_UAC_TONE
+     uint32_t tone;
+ #endif
+-} rs;
++} rs __attribute__((section(".pool")));   /* in the pool (zeroed at boot): BREAK KAP's RAM is full */
+ #endif
+ #endif
+ 
