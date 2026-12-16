@@ -115,6 +115,8 @@ THRU FX	through the effects
 AROUND FX	around the effects
 NOTHING YET	nothing to undo yet
 UNDO NOTHING YET	no undo yet: nothing has changed
+FLY SWITCH BT? TURN K3 LEFT AGAIN	swap the firmware from the phone? Turn K 3 left again: yes
+FLY SWITCH BT	fly switch, B T: the firmware from the phone
 RESET ALL? TURN K4 AGAIN	reset all settings? Turn K 4 again: yes. Anything else: no
 K#	K #
 OVERLOAD FX SLOT BYPASSED	overload: an effects slot is bypassed, not heard

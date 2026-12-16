@@ -53,9 +53,19 @@ case "$1" in
         if [ -f app/loader/ldr_screen.c ] && [ -f "$LS" ]; then
             mkdir -p app/build
             cp "$LS" app/build/ldr_screen.felucca.c
-            trap 'cp app/build/ldr_screen.felucca.c "$LS"' EXIT
-            trap 'exit 1' INT TERM
             cp app/loader/ldr_screen.c "$LS"
-        fi ;;
+        fi
+        # FLY SWITCH BT: fm1-base patched for the update over Bluetooth LE (upd/fm1-base.patch: the unit first in
+        # the flash, its build and check, the boot into it), put back when the build ends (already applied: kept)
+        UPD=""
+        if git -C base apply --check ../upd/fm1-base.patch 2>/dev/null; then
+            git -C base apply ../upd/fm1-base.patch
+            UPD=1
+        elif ! git -C base apply -R --check ../upd/fm1-base.patch 2>/dev/null; then
+            echo "build.sh: upd/fm1-base.patch does not apply to base/"; exit 1
+        fi
+        trap '[ -f app/build/ldr_screen.felucca.c ] && [ -n "${LS:-}" ] && cp app/build/ldr_screen.felucca.c "$LS"
+              [ -n "$UPD" ] && git -C base apply -R ../upd/fm1-base.patch' EXIT
+        trap 'exit 1' INT TERM ;;
 esac
 "$PY" base/tools/build.py app "$@"

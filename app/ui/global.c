@@ -40,6 +40,11 @@ static void global_value(int i, char *t)
                 : i == 2 ? (set.ble_off ? "OFF" : "ON") : MIDI_TO_NAME[set.midi_to % 3u]);
 }
 
+#if FM1B_UPD
+void plat_upd_enter(void);               /* FLY SWITCH BT (upd/fw/fm1b_upd.c): reset into the update over Bluetooth LE */
+static uint32_t fly_t;                   /* K3 turned left with Bluetooth MIDI off (plat_ms | 1): again within 3 s goes */
+#endif
+
 static void global_turn(int i, int32_t d)
 {
     static const char *const NAME[4] = {"CLOCK IN", "CLOCK OUT", "BLUETOOTH", "MIDI TO"};
@@ -96,6 +101,15 @@ static void global_turn(int i, int32_t d)
         set.clk_out = d > 0;
     else if (i == 2) {
         uint8_t off = d < 0;
+#if FM1B_UPD
+        if (off && set.ble_off) {        /* FLY SWITCH BT: K3 left with Bluetooth off asks, a second left goes */
+            if (fly_t && plat_ms() - fly_t < 3000u)
+                plat_upd_enter();        /* (never comes back) */
+            fly_t = plat_ms() | 1u;
+            app_warn("FLY SWITCH BT?", "TURN K3 LEFT AGAIN");
+            return;
+        }
+#endif
         if (off != set.ble_off) {
             set.ble_off = off;
             plat_ble_enable(!off);       /* off ends the link and stops advertising */
