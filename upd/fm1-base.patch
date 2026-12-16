@@ -1,3 +1,77 @@
+diff --git a/bt/br/bt_sbc.c b/bt/br/bt_sbc.c
+index bddf75f..7c3b6bc 100644
+--- a/bt/br/bt_sbc.c
++++ b/bt/br/bt_sbc.c
+@@ -5,6 +5,9 @@
+ #ifndef __PI32V2__
+ #include <string.h>                                 /* (host tests; the firmware has its own memset) */
+ #endif
++/* the 64-bit products out of line (felucca-bsp docs/CPU.md: one inlined beside a load may corrupt a register, the
++ * build warns of SBC_FastIDCT4/8): the encoder's each through this helper of its own, used at once */
++static __attribute__((noinline, unused)) int64_t sbc_m64(int32_t a, int32_t b) { return (int64_t)a * b; }
+ #include "sbc/sbc_analysis.c"
+ #include "sbc/sbc_dct.c"
+ #include "sbc/sbc_dct_coeffs.c"
+diff --git a/bt/br/sbc/sbc_dct.h b/bt/br/sbc/sbc_dct.h
+index fc81757..68390d1 100644
+--- a/bt/br/sbc/sbc_dct.h
++++ b/bt/br/sbc/sbc_dct.h
+@@ -43,11 +43,11 @@
+ s32OutLow=(int32_t)((int32_t)(s16In2)*(int32_t)(s32In1>>15));
+ */
+ #define SBC_MULT_32_16_SIMPLIFIED(s16In2, s32In1, s32OutLow) \
+-  s32OutLow = (int32_t)(((int64_t)(s16In2) * (int64_t)(s32In1)) >> 15);
++  s32OutLow = (int32_t)(sbc_m64((s16In2), (s32In1)) >> 15);
+ #if (SBC_IS_64_MULT_IN_IDCT == TRUE)
+ #define SBC_MULT_32_32(s32In2, s32In1, s32OutLow)          \
+   {                                                        \
+-    s64Temp = ((int64_t)s32In2) * ((int64_t)s32In1) >> 31; \
++    s64Temp = sbc_m64(s32In2, s32In1) >> 31;              \
+     s32OutLow = (int32_t)s64Temp;                          \
+   }
+ #endif
+@@ -74,8 +74,8 @@ s32OutLow=(int32_t)((int32_t)(s16In2)*(int32_t)(s32In1>>15));
+ #if (SBC_IS_64_MULT_IN_IDCT == TRUE)
+ #define SBC_MULT_64(s32In1, s32In2, s32OutLow, s32OutHi)                             \
+   {                                                                                  \
+-    s32OutLow = (int32_t)(((int64_t)s32In1 * (int64_t)s32In2) & 0x00000000FFFFFFFF); \
+-    s32OutHi = (int32_t)(((int64_t)s32In1 * (int64_t)s32In2) >> 32);                 \
++    s32OutLow = (int32_t)(sbc_m64(s32In1, s32In2) & 0x00000000FFFFFFFF);             \
++    s32OutHi = (int32_t)(sbc_m64(s32In1, s32In2) >> 32);                             \
+   }
+ #define SBC_MULT_32_32(s32In2, s32In1, s32OutLow)                    \
+   {                                                                  \
+diff --git a/bt/br/uECC.c b/bt/br/uECC.c
+index 1be5ffd..88a7027 100644
+--- a/bt/br/uECC.c
++++ b/bt/br/uECC.c
+@@ -371,6 +371,8 @@ uECC_VLI_API uECC_word_t uECC_vli_sub(uECC_word_t *result,
+ #if !asm_mult || (uECC_SQUARE_FUNC && !asm_square) || \
+     (uECC_SUPPORTS_secp256k1 && (uECC_OPTIMIZATION_LEVEL > 0) && \
+         ((uECC_WORD_SIZE == 1) || (uECC_WORD_SIZE == 8)))
++/* the 64-bit products out of line (felucca-bsp docs/CPU.md: one inlined beside a load may corrupt a register) */
++static __attribute__((noinline, unused)) uECC_dword_t uecc_m64(uECC_word_t a, uECC_word_t b) { return (uECC_dword_t)a * b; }
+ static void muladd(uECC_word_t a,
+                    uECC_word_t b,
+                    uECC_word_t *r0,
+@@ -402,7 +404,7 @@ static void muladd(uECC_word_t a,
+     *r1 += (p1 + (*r0 < p0));
+     *r2 += ((*r1 < p1) || (*r1 == p1 && *r0 < p0));
+ #else
+-    uECC_dword_t p = (uECC_dword_t)a * b;
++    uECC_dword_t p = uecc_m64(a, b);
+     uECC_dword_t r01 = ((uECC_dword_t)(*r1) << uECC_WORD_BITS) | *r0;
+     r01 += p;
+     *r2 += (r01 < p);
+@@ -484,7 +486,7 @@ static void mul2add(uECC_word_t a,
+     *r1 += (p1 + (*r0 < p0));
+     *r2 += ((*r1 < p1) || (*r1 == p1 && *r0 < p0));
+ #else
+-    uECC_dword_t p = (uECC_dword_t)a * b;
++    uECC_dword_t p = uecc_m64(a, b);
+     uECC_dword_t r01 = ((uECC_dword_t)(*r1) << uECC_WORD_BITS) | *r0;
+     *r2 += (p >> (uECC_WORD_BITS * 2 - 1));
+     p *= 2;
 diff --git a/device/app.ld b/device/app.ld
 index fc989fd..85232bf 100644
 --- a/device/app.ld
