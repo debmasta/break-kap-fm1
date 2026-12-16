@@ -1,8 +1,35 @@
 diff --git a/chip/usb.c b/chip/usb.c
-index ae2cd2c..5d93d61 100644
+index ae2cd2c..81da6f4 100644
 --- a/chip/usb.c
 +++ b/chip/usb.c
-@@ -343,7 +343,7 @@ static struct {
+@@ -61,6 +61,9 @@
+ #ifndef FELUCCA_UAC
+ #define FELUCCA_UAC 0
+ #endif
++#ifndef FELUCCA_UAC_STEADY48
++#define FELUCCA_UAC_STEADY48 1   /* 48 kHz: 48 frames every packet, the resampler's rate follows the host's (phones) */
++#endif
+ #ifndef FELUCCA_UAC_48K
+ #define FELUCCA_UAC_48K 1
+ #endif
+@@ -210,6 +213,7 @@ static struct {
+ #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
+ #define UA_DEEP48 (UA_DEEP ? UA_REND48 : 0u)
+ #define UA_PRIME48 (113u + UA_DEEP48)
++#define UA_MID48 (UA_PRIME48 + UA_REND48 / 2u)   /* the fill's middle (the servo's aim) */
+ #define UA_HI48 (139u + UA_DEEP48)
+ #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
+ _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");
+@@ -340,10 +344,16 @@ static struct {
+     int16_t l[2u * RS_H], r[2u * RS_H];   /* r right after l (the FIR loop reads both from one pointer) */
+     uint32_t w;                  /* input frames written */
+     uint32_t ph;                 /* the next output's phase, 0..159 (its newest input frame: the next written) */
++#if FELUCCA_UAC_STEADY48
++    volatile int32_t trim;       /* the phase step's trim, 1/65536 of a phase (the packets' servo sets it) */
++    int32_t tacc;                /* its remainder */
++    int32_t avg, integ;          /* the servo: the fill (Q8, smoothed), its integral (Q8) */
++    uint8_t seeded;
++#endif
  #if FELUCCA_UAC_TONE
      uint32_t tone;
  #endif
@@ -11,3 +38,82 @@ index ae2cd2c..5d93d61 100644
  #endif
  #endif
  
+@@ -1856,6 +1866,13 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
+             for (i = 0; i < 2u * RS_H; i++)
+                 rs.l[i] = rs.r[i] = 0;
+             rs.w = rs.ph = 0;
++#if FELUCCA_UAC_STEADY48
++            rs.avg = (int32_t)(UA_MID48 << 8);
++            if (!rs.seeded) {                           /* the I2S's 44,117.6 against 44,100: x 147 x 65536 */
++                rs.seeded = 1;
++                rs.integ = 3844 << 8;
++            }
++#endif
+         }
+ #endif
+         for (i = 0; i < prime; i++)
+@@ -1931,6 +1948,11 @@ static __attribute__((noinline)) void uac_tap48(const int32_t *out, uint32_t n)
+ #endif
+             ua_ring[(w + k++) & (UA_N - 1u)] = (uint32_t)(uint16_t)yl | (uint32_t)(uint16_t)yr << 16;
+             ph += UAC_FIR_M;
++#if FELUCCA_UAC_STEADY48
++            rs.tacc += rs.trim;                         /* a phase more or less now and then: the host's rate */
++            if (rs.tacc >= 0x10000) { rs.tacc -= 0x10000; ph++; }
++            else if (rs.tacc < 0) { rs.tacc += 0x10000; ph--; }
++#endif
+         } while (ph < UAC_FIR_L);
+         ph -= UAC_FIR_L;
+     }
+@@ -2005,10 +2027,36 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)
+ /* the next packet's frames by the FM-1's clock (above): the pattern at the rate trimmed to the host's ms, and the
+  * loop's correction, a frame at most. Its phase is kept from the stream's first packet, silence or not, as the host
+  * measures the device's rate from then on */
++#if FELUCCA_UAC_48K && FELUCCA_UAC_STEADY48
++/* 48 kHz: every packet 48 frames (a phone takes 48,000 a second as its own clock counts them and drops the rest:
++ * the FM-1's 48,019 by its crystal crackled), the resampler's rate trimmed instead (PI on the fill, smoothed) */
++static void uac_servo48(uint32_t fill)
++{
++    int32_t err, t;
++    if (!uac.ring48)
++        return;
++    rs.avg += (((int32_t)fill << 8) - rs.avg) >> 8;
++    err = rs.avg - (int32_t)(UA_MID48 << 8);            /* Q8 frames, from the sawtooth's middle */
++    rs.integ += err / 10;
++    if (rs.integ > (16384 << 8))
++        rs.integ = 16384 << 8;
++    if (rs.integ < -(16384 << 8))
++        rs.integ = -(16384 << 8);
++    t = (rs.integ >> 8) + ((err * 100) >> 8);
++    rs.trim = t > 16384 ? 16384 : t < -16384 ? -16384 : t;
++}
++#define UAC_SERVO48(f) uac_servo48(f)
++#else
++#define UAC_SERVO48(f) ((void)0)
++#endif
+ static uint32_t uac_size(void)
+ {
+     uint32_t now = FELUCCA_UAC_CLOCK(), dt = now - uac.t_prev, n = 44u, whole;
+     int32_t frac = UA_FRAC44;
++#if FELUCCA_UAC_48K && FELUCCA_UAC_STEADY48
++    if (uac.r48)
++        return 48u;                                     /* (the resampler follows: uac_servo48) */
++#endif
+ #if FELUCCA_UAC_48K
+     if (uac.r48) {                                      /* 48 frames a ms and the I2S clock's 0.0192 */
+         n = 48u;
+@@ -2108,6 +2156,7 @@ static uint32_t uac_packet(uint32_t *dw)              /* as below, FELUCCA_UAC_C
+         uac.fill_lo = fill;
+     if (fill > uac.fill_hi)
+         uac.fill_hi = fill;
++    UAC_SERVO48(fill);
+     h = uac.owe < n ? uac.owe : n;                      /* the rest of a hold first */
+     uac.owe -= h;
+     for (i = 0; i < h; i++)
+@@ -2157,6 +2206,7 @@ static uint32_t uac_packet(uint32_t *d)
+         uac.fill_lo = fill;
+     if (fill > uac.fill_hi)
+         uac.fill_hi = fill;
++    UAC_SERVO48(fill);
+     h = uac.owe < n ? uac.owe : n;                      /* the rest of a hold first */
+     uac.owe -= h;
+     for (i = 0; i < h; i++)
