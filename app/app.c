@@ -369,7 +369,7 @@ typedef struct {
 static struct {
     uint32_t magic;
     pat_t p[NPAT];
-} pats;
+} pats PLAT_POOL;                        /* (in the pool: fm1-base fd959f2's Bluetooth audio took the RAM's last bytes) */
 _Static_assert(sizeof pats <= 3840u, "a store object holds 3840 bytes");
 /* REC's pads as played (BREAK KAP FM-1, PRD A-86): each pattern's black keys held while REC was on, each when it began and for
  * how long in 16ths of a step (brk_padev's intervals), not rounded to its steps. In the pool; SAVE keeps them (OBJ_PEV) */
