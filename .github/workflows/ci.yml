@@ -88,6 +88,9 @@ jobs:
           path: app/build/*.fwsc
           if-no-files-found: error
 
+      - name: 64-bit multiplies beside 16-bit loads (base/bsp/docs/CPU.md)
+        run: for d in app/build/*.dis; do /usr/bin/python3 tools/scan64.py "$d"; done; grep -m3 -E "r[0-9]+_r[0-9]+ = r[0-9]+ \* r[0-9]+" app/build/*.dis || echo "scan64: no sample line"
+
       - name: The ELF and its disassembly (crash hunting)
         uses: actions/upload-artifact@v4
         with:
