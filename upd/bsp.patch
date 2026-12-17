@@ -1,5 +1,5 @@
 diff --git a/chip/usb.c b/chip/usb.c
-index ae2cd2c..81da6f4 100644
+index ae2cd2c..4522034 100644
 --- a/chip/usb.c
 +++ b/chip/usb.c
 @@ -61,6 +61,9 @@
@@ -27,7 +27,7 @@ index ae2cd2c..81da6f4 100644
 +#if FELUCCA_UAC_STEADY48
 +    volatile int32_t trim;       /* the phase step's trim, 1/65536 of a phase (the packets' servo sets it) */
 +    int32_t tacc;                /* its remainder */
-+    int32_t avg, integ;          /* the servo: the fill (Q8, smoothed), its integral (Q8) */
++    int32_t avg, integ;          /* the servo: the fill (Q8, smoothed), its integral (Q4) */
 +    uint8_t seeded;
 +#endif
  #if FELUCCA_UAC_TONE
@@ -46,7 +46,7 @@ index ae2cd2c..81da6f4 100644
 +            rs.avg = (int32_t)(UA_MID48 << 8);
 +            if (!rs.seeded) {                           /* the I2S's 44,117.6 against 44,100: x 147 x 65536 */
 +                rs.seeded = 1;
-+                rs.integ = 3844 << 8;
++                rs.integ = 3844 << 4;
 +            }
 +#endif
          }
@@ -64,7 +64,7 @@ index ae2cd2c..81da6f4 100644
          } while (ph < UAC_FIR_L);
          ph -= UAC_FIR_L;
      }
-@@ -2005,10 +2027,36 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)
+@@ -2005,10 +2027,37 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)
  /* the next packet's frames by the FM-1's clock (above): the pattern at the rate trimmed to the host's ms, and the
   * loop's correction, a frame at most. Its phase is kept from the stream's first packet, silence or not, as the host
   * measures the device's rate from then on */
@@ -78,12 +78,13 @@ index ae2cd2c..81da6f4 100644
 +        return;
 +    rs.avg += (((int32_t)fill << 8) - rs.avg) >> 8;
 +    err = rs.avg - (int32_t)(UA_MID48 << 8);            /* Q8 frames, from the sawtooth's middle */
-+    rs.integ += err / 10;
-+    if (rs.integ > (16384 << 8))
-+        rs.integ = 16384 << 8;
-+    if (rs.integ < -(16384 << 8))
-+        rs.integ = -(16384 << 8);
-+    t = (rs.integ >> 8) + ((err * 100) >> 8);
++    rs.integ += err / 160;                              /* (Q4: x 0.1; Q8's 16384 << 8 looks like a ROM address to the
++                                                         * FM-1's core: PlayLoop FM BT's lesson) */
++    if (rs.integ > 16000 * 16)
++        rs.integ = 16000 * 16;
++    if (rs.integ < -16000 * 16)
++        rs.integ = -16000 * 16;
++    t = (rs.integ >> 4) + ((err * 100) >> 8);
 +    rs.trim = t > 16384 ? 16384 : t < -16384 ? -16384 : t;
 +}
 +#define UAC_SERVO48(f) uac_servo48(f)
@@ -101,7 +102,7 @@ index ae2cd2c..81da6f4 100644
  #if FELUCCA_UAC_48K
      if (uac.r48) {                                      /* 48 frames a ms and the I2S clock's 0.0192 */
          n = 48u;
-@@ -2108,6 +2156,7 @@ static uint32_t uac_packet(uint32_t *dw)              /* as below, FELUCCA_UAC_C
+@@ -2108,6 +2157,7 @@ static uint32_t uac_packet(uint32_t *dw)              /* as below, FELUCCA_UAC_C
          uac.fill_lo = fill;
      if (fill > uac.fill_hi)
          uac.fill_hi = fill;
@@ -109,7 +110,7 @@ index ae2cd2c..81da6f4 100644
      h = uac.owe < n ? uac.owe : n;                      /* the rest of a hold first */
      uac.owe -= h;
      for (i = 0; i < h; i++)
-@@ -2157,6 +2206,7 @@ static uint32_t uac_packet(uint32_t *d)
+@@ -2157,6 +2207,7 @@ static uint32_t uac_packet(uint32_t *d)
          uac.fill_lo = fill;
      if (fill > uac.fill_hi)
          uac.fill_hi = fill;
