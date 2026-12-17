@@ -92,6 +92,8 @@ jobs:
         run: |
           for d in app/build/*.dis; do /usr/bin/python3 tools/scan64.py "$d"; done
           grep -m5 -E "r[0-9]+_r[0-9]+ [+-]?= r[0-9]+ [*] r[0-9]+" app/build/*.dis || echo "no multiply line found"
+          echo "POOL layout:"; "$HOME/.jieli/toolchain/common/bin/objdump" -t app/build/*.elf | awk '$1 >= "01c20000" && $1 < "01c7c000" && $3 != "*ABS*"' | sort | awk '{print $1, $(NF-1), $NF}'
+          echo "NOINIT layout:"; "$HOME/.jieli/toolchain/common/bin/objdump" -t app/build/*.elf | awk '$1 >= "01c7c000" && $1 < "01c80000"' | sort | awk '{print $1, $(NF-1), $NF}'
 
       - name: The ELF and its disassembly (crash hunting)
         uses: actions/upload-artifact@v4
