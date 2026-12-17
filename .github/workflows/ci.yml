@@ -93,6 +93,7 @@ jobs:
           for d in app/build/*.dis; do /usr/bin/python3 tools/scan64.py "$d"; done
           grep -m5 -E "r[0-9]+_r[0-9]+ [+-]?= r[0-9]+ [*] r[0-9]+" app/build/*.dis || echo "no multiply line found"
           echo "POOL layout:"; "$HOME/.jieli/toolchain/common/bin/objdump" -t app/build/*.elf | awk '$1 >= "01c20000" && $1 < "01c7c000" && $3 != "*ABS*"' | sort | awk '{print $1, $(NF-1), $NF}'
+          echo "RAM's largest:"; "$HOME/.jieli/toolchain/common/bin/objdump" -t app/build/*.elf | awk '$1 >= "01c08000" && $1 < "01c20000" && $3 != "*ABS*"' | awk '{print strtonum("0x"$(NF-1)), $1, $NF}' | sort -rn | head -40
           echo "NOINIT layout:"; "$HOME/.jieli/toolchain/common/bin/objdump" -t app/build/*.elf | awk '$1 >= "01c7c000" && $1 < "01c80000"' | sort | awk '{print $1, $(NF-1), $NF}'
 
       - name: The ELF and its disassembly (crash hunting)
