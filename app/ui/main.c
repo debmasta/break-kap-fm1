@@ -1252,7 +1252,7 @@ static void cu_reply(uint32_t cmd, uint32_t code, const uint8_t *d, uint32_t n)
     f[k++] = 0xF7;
     (void)plat_sysex_send(f, k);
 }
-static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t sx_rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 /* STATUS (cmd 7, BREAK KAP PADS's screen: asked some 20 times a second): what plays, as 38 bytes in the reply 0x47 (its
  * own buffer, nothing of the demo's scratch; the demo and the scene left as they are). 0 version 1, 1 playing, 2-3 the
  * tempo x10, 4 the page, 5 the break, 6 the breaks, 7 the pattern, 8 the step (low byte), 9 its place in the bar (-1
@@ -1401,8 +1401,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
             cu_reply(cmd, 0u, (const uint8_t *)v, 12u);
             return 1;
         }
-        off = rd32(u);
-        len = rd32(u + 4);
+        off = sx_rd32(u);
+        len = sx_rd32(u + 4);
         if (len > 256u || off > CU_CAP || len > CU_CAP - off) {
             cu_reply(cmd, 2u, 0, 0u);
             return 1;
@@ -1433,7 +1433,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         return 1;
     }
     if (cmd == 2u || cmd == 6u) {        /* BEGIN, DELETE: room made, the custom break gone */
-        cu_size = cmd == 2u ? rd32(u) : 1u;
+        cu_size = cmd == 2u ? sx_rd32(u) : 1u;
         if (cu_size < 16u + 168u && cmd == 2u)
             code = 2u;
         for (i = 0; !code && i < (cu_size + 4095u) / 4096u; i++)
@@ -1444,7 +1444,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         if (cmd == 2u)
             app_say("RECEIVING", "A BREAK");
     } else if (cmd == 3u) {              /* DATA: after the header, into what BEGIN erased */
-        off = rd32(u);
+        off = sx_rd32(u);
         len -= 4u;
         if (len > 600u || off < 16u || off > cu_size || len > cu_size - off)
             code = 2u;
