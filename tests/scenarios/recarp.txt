@@ -1,0 +1,26 @@
+# BREAK KAP FM-1: REC writes the ARP page's effects as played (held, or latched) next to the pads, and the pattern plays them
+# back on any page; on ARP the black keys are no pads (20 Dec 2026)
+#   app/build/host/choppah_host tests/scenarios/recarp.txt app/build/scenarios
+wait 2600
+tap PLAY
+wait 300
+tap ARP
+wait 200
+tap REC
+wait 100
+expect_pev 0 0 0
+key b2 down
+wait 600
+key b2 up
+wait 100
+expect_pev 1 96 160
+expect pat_pads 0
+tap REC
+wait 100
+tap HOME
+wait 100
+expect pfx_latched 0
+wait 1950
+expect pfx_on 4
+wait 600
+expect pfx_on 0

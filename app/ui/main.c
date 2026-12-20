@@ -1006,12 +1006,15 @@ void app_frame(void)
     brk_status_t st;
     const brk_break_t *b;
     uint32_t now = plat_ms(), hdr;
+    pfx_play = (uint16_t)(playing_now() ? pev_arp() : 0u);   /* (before input: its pfx_update hears them) */
     input();
     break_poll();
     if (ui.rec && playing_now()) {       /* REC: the black keys held, as they are played (when, how long), or erased (seq.c) */
         uint32_t held = 0u, i;
-        for (i = 0; i < BRK_NPADS; i++)
-            held |= (ui.keys >> BK[i] & 1u) << i;
+        if (ui.page != PG_ARP)           /* (on ARP the black keys are its effects: written as those) */
+            for (i = 0; i < BRK_NPADS; i++)
+                held |= (ui.keys >> BK[i] & 1u) << i;
+        held |= (uint32_t)(pfx_held | pfx_latched) << PEV_ARP;
         if (ui.erase)
             rec_pads(0u, ui.erase);      /* (the pads an older firmware wrote by steps, erased too) */
         rec_pev(held, ui.erase);
@@ -1491,7 +1494,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         host_fails += bad ? 1 : 0;
         printf("%s pads as played: %u pieces, %u 16ths of a step (%s, %s..%s)\n", bad ? "FAIL" : "  ok", (unsigned)pevs.n[p], (unsigned)tot, a, b, c);
         for (k = 0; k < pevs.n[p]; k++)
-            printf("      pad %u from %u for %u\n", (unsigned)(pevs.iv[p][k] >> 19 & 15u), (unsigned)(pevs.iv[p][k] & 511u), (unsigned)(pevs.iv[p][k] >> 9 & 1023u));
+            printf("      pad %u from %u for %u\n", (unsigned)(pevs.iv[p][k] >> 19 & 31u), (unsigned)(pevs.iv[p][k] & 511u), (unsigned)(pevs.iv[p][k] >> 9 & 1023u));
         return 1;
     }
     if (!strcmp(cmd, "expect_keysteps")) {   /* expect_keysteps K LO HI: the pattern's steps REC wrote as a key (K), and those holding

@@ -494,9 +494,9 @@ static uint32_t pev_pads(void)
     ph = step_in_len ? step_age / (float)step_in_len : 0.0f;
     t = ((uint32_t)step % p_pev_steps) * 16u + (uint32_t)(brk_clampf(ph, 0.0f, 0.999f) * 16.0f);
     for (i = 0; i < n; i++) {
-        uint32_t w = p_pev[i], s = w & 511u, len = w >> 9 & 1023u;
-        if (len >= T || (t + T - s) % T < len)
-            m |= 1u << (w >> 19 & 15u);
+        uint32_t w = p_pev[i], s = w & 511u, len = w >> 9 & 1023u, id = w >> 19 & 31u;
+        if (id < BRK_NPADS && (len >= T || (t + T - s) % T < len))   /* (16 and up: the ARP page's, the UI's) */
+            m |= 1u << id;
     }
     return m & ((1u << BRK_NPADS) - 1u);
 }

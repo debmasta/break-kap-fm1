@@ -125,8 +125,13 @@ static void rec_pads(uint32_t add, uint32_t erase)
  * pressed and for how long, in 16ths of a step (brk_padev), not on whole steps; layer on layer (the same pad's pieces join),
  * SEL + the key erases that much of it. pev_put: the pad's pieces as a mask of the pattern's ticks, the piece added or taken
  * away, the pieces again */
-static uint16_t pev_t0[BRK_NPADS] PLAT_POOL, pev_acc[BRK_NPADS] PLAT_POOL;
-static uint16_t pev_held, pev_er, pev_last;
+/* (ids: 0..10 the pads, 16..26 the ARP page's effects as played, 20 Dec 2026: on any page, held or latched) */
+#define PEV_ARP 16u
+#define PEV_IDS (PEV_ARP + NPFX)
+#define PEV_ID_OK(i) ((i) < BRK_NPADS || ((i) >= PEV_ARP && (i) < PEV_IDS))
+static uint16_t pev_t0[PEV_IDS] PLAT_POOL, pev_acc[PEV_IDS] PLAT_POOL;
+static uint32_t pev_held, pev_er;
+static uint16_t pev_last;
 static int pev_tick(uint32_t *T)         /* where the pattern is, in 16ths of a step (-1: not begun) */
 {
     brk_status_t st;
@@ -146,7 +151,7 @@ static void pev_put(uint32_t pad, uint32_t s, uint32_t len, int erase, uint32_t 
         bm[i] = 0u;
     for (i = 0; i < n; i++) {            /* (the others kept; this pad's pieces onto the mask) */
         uint32_t w = pevs.iv[p][i], ws = (w & 511u) % T, wl = w >> 9 & 1023u;
-        if ((w >> 19 & 15u) != pad) {
+        if ((w >> 19 & 31u) != pad) {
             keep[nk++] = w;
             continue;
         }
@@ -196,12 +201,14 @@ static void rec_pev(uint32_t held, uint32_t erase)
     if (t < 0)
         return;
     d = pev_held ? ((uint32_t)t + T - pev_last) % T : 0u;
-    for (i = 0; i < BRK_NPADS; i++) {
+    for (i = 0; i < PEV_IDS; i++) {
         uint32_t on = held >> i & 1u, was = pev_held >> i & 1u;
+        if (!PEV_ID_OK(i))
+            continue;
         if (on && !was) {                /* pressed: from here */
             pev_t0[i] = (uint16_t)t;
             pev_acc[i] = 0u;
-            pev_er = (uint16_t)((pev_er & ~(1u << i)) | (erase >> i & 1u) << i);
+            pev_er = (pev_er & ~(1u << i)) | (erase >> i & 1u) << i;
         } else if (was) {
             uint32_t a = pev_acc[i] + d;
             pev_acc[i] = (uint16_t)(a > 0xFFFFu ? 0xFFFFu : a);
@@ -209,7 +216,7 @@ static void rec_pev(uint32_t held, uint32_t erase)
                 pev_put(i, pev_t0[i], pev_acc[i] ? pev_acc[i] : 1u, (int)(pev_er >> i & 1u), T);
         }
     }
-    pev_held = (uint16_t)held;
+    pev_held = held;
     pev_last = (uint16_t)t;
 }
 static void rec_pev_end(void)            /* REC off, or stopped, with keys still held: they end there */
@@ -218,10 +225,23 @@ static void rec_pev_end(void)            /* REC off, or stopped, with keys still
     if (!pev_held)
         return;
     (void)pev_tick(&T);
-    for (i = 0; i < BRK_NPADS; i++)
-        if (pev_held >> i & 1u)
+    for (i = 0; i < PEV_IDS; i++)
+        if (pev_held >> i & 1u && PEV_ID_OK(i))
             pev_put(i, pev_t0[i], pev_acc[i] ? pev_acc[i] : 1u, (int)(pev_er >> i & 1u), T);
     pev_held = 0u;
+}
+static uint32_t pev_arp(void)            /* the ARP effects REC wrote, on now (bit i: black key i), as the pads in brk.c */
+{
+    uint32_t T, i, m = 0u, p = set.pattern % NPAT, n = pevs.n[p];
+    int t = pev_tick(&T);
+    if (t < 0 || !T)
+        return 0u;
+    for (i = 0; i < n; i++) {
+        uint32_t w = pevs.iv[p][i], id = w >> 19 & 31u, s = w & 511u, len = w >> 9 & 1023u;
+        if (id >= PEV_ARP && id < PEV_IDS && (len >= T || ((uint32_t)t + T - s) % T < len))
+            m |= 1u << (id - PEV_ARP);
+    }
+    return m;
 }
 /* REC writes a white key as the key (PRD A-88): its step plays the key with its settings (pitch, length, start, mode, CLOUD), and
  * the steps it was held over hold it on; let go, the next step plays again. rk: the key being written, held */

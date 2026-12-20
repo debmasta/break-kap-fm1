@@ -11,7 +11,8 @@ static uint8_t pfx_sel, pfx_part;        /* the key the ARP page shows (K1-K4 ed
 static uint8_t pfx_vox[NPFX];            /* each key's voice in the engine + 1 (0: none) */
 static uint8_t pfx_owner[BRK_PAD_V];     /* each voice's key + 1 (0: free) */
 static uint32_t pfx_age[BRK_PAD_V];      /* when it was given (a fifth key takes the oldest) */
-static uint32_t pfx_on(void) { return (uint32_t)(pfx_held | pfx_latched); }
+static uint16_t pfx_play;                /* the ARP effects REC wrote, on now (seq.c's pev_arp, each frame) */
+static uint32_t pfx_on(void) { return (uint32_t)(pfx_held | pfx_latched | pfx_play); }
 static uint32_t fxk(void) { return ui.page == PG_ARP ? BRK_FX_SLOTS + pfx_sel % NPFX : ui.fx_focus & 3u; }
 static brk_fxslot_t *usl(uint32_t k) { return k < BRK_FX_SLOTS ? &set.fx.slot[k] : &set.pfx[(k - BRK_FX_SLOTS) % NPFX]; }
 static brk_fxx_t *uxx(uint32_t k) { return k < BRK_FX_SLOTS ? &set.fxx[k] : &set.pfxx[(k - BRK_FX_SLOTS) % NPFX]; }
