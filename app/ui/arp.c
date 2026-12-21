@@ -104,7 +104,7 @@ static void arp_next_part(void)          /* ARP again: the shown key's next part
 static const char *pfx_short(uint32_t i) /* the foot's label: the key's effect in three letters (FILTER its mode) */
 {
     static const char *const FX3[BRK_NFXT] = {"-", "LP", "CRN", "DRV", "PCH", "FLG", "RNG", "TRM", "VRB", "DLY", "EQ",
-                                              "TPE", "MB", "CLP"};
+                                              "TPE", "MB", "CLP", "CRS", "FUZ", "CMB", "ORB", "FM"};
     const brk_fxslot_t *s = &set.pfx[i % NPFX];
     if (s->type == FXT_FILTER)
         return s->p[2] < 0.33f ? "LP" : s->p[2] < 0.67f ? "BP" : "HP";

@@ -44,7 +44,10 @@
  *   CLIP     drive (0..+24 dB into it), knee (soft .. hard), ceiling (0..-12 dB): a clipper, the level held at the
  *            ceiling */
 enum { FXT_EMPTY, FXT_FILTER, FXT_CRUNCH, FXT_DRIVE, FXT_PUNCH, FXT_FLANGER, FXT_RING, FXT_TREMOLO, FXT_REVERB,
-       FXT_DELAY, FXT_EQ, FXT_TAPE, FXT_MBCOMP, FXT_CLIP, BRK_NFXT };
+       FXT_DELAY, FXT_EQ, FXT_TAPE, FXT_MBCOMP, FXT_CLIP,
+       FXT_CRUSH, FXT_FUZZ, FXT_COMB, FXT_ORBE, FXT_FM,   /* (BREAK KAP FM-1, 21 Dec 2026: PlayLoop FM's CRUSH FUZZ COMB ORBE,
+                                                         * and an FM on the sound) */
+       BRK_NFXT };
 #define BRK_DLY_DIVS 8u
 extern const char *const BRK_DLY_DIV_NAME[BRK_DLY_DIVS];
 extern const char *const BRK_FXT_NAME[BRK_NFXT];

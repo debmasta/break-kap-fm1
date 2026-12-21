@@ -89,6 +89,8 @@ typedef struct {
     uint8_t pat_kick[16];                /* each pattern's kick: KICK n + 1 (0: the one playing goes on) */
     /* (appended 29 Nov 2026, BREAK KAP FM-1, PRD A-85: the CLOUD keys' sound, a key in CLOUD held, FX) */
     grain_set_t cloud;
+    /* (appended 21 Dec 2026, BREAK KAP FM-1: the ARP page's first five keys are PlayLoop FM's; 0 in a save from before) */
+    uint8_t arp_pl;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -96,6 +98,29 @@ static settings_t set;
 static uint8_t set_dirty;
 static uint8_t foot_dirty;               /* a setting changed: the slicer's foot shows the new value */
 
+/* the ARP page's keys: (BREAK KAP FM-1, 21 Dec 2026) PlayLoop FM's ORBE, COMB, an FM, its CRUSH and FUZZ; then ring mod,
+ * flanger, a gate, tape wow, a delay and a reverb throw. n: the first n keys (a save from before gets the first five) */
+static void arp_defaults(uint32_t n)
+{
+    static const uint8_t T[NPFX] = {FXT_ORBE, FXT_COMB, FXT_FM, FXT_CRUSH, FXT_FUZZ, FXT_RING,
+                                    FXT_FLANGER, FXT_TREMOLO, FXT_TAPE, FXT_DELAY, FXT_REVERB};
+    static const float P[NPFX][4] = {{0.3f, 0.684f, 0.4375f, 1.0f}, {70.0f / 95.0f, 2.0f / 3.0f, 0.0f, 1.0f},
+                                     {0.5f, 0.4f, 0.25f, 1.0f}, {0.6f, 0.0f, 0.0f, 1.0f},
+                                     {0.5f, 0.0f, 0.0f, 1.0f}, {0.45f, 0.30f, 0.0f, 1.0f},
+                                     {0.45f, 0.80f, 0.85f, 1.0f}, {0.60f, 1.00f, 0.0f, 1.0f},
+                                     {0.50f, 0.50f, 0.70f, 1.0f}, {2.0f / 7.0f, 0.60f, 0.5f, 0.8f},
+                                     {0.75f, 0.40f, 0.25f, 0.6f}};
+    uint32_t k;
+    for (k = 0; k < n && k < NPFX; k++) {
+        brk_fx_slot_defaults(&set.pfx[k], T[k]);
+        set.pfx[k].on = 1u;
+        set.pfx[k].p[0] = P[k][0];
+        set.pfx[k].p[1] = P[k][1];
+        set.pfx[k].p[2] = P[k][2];
+        set.pfx[k].mix = P[k][3];
+        brk_fxx_defaults(&set.pfxx[k], T[k]);
+    }
+}
 static void settings_defaults(void)
 {
     uint32_t k;
@@ -135,26 +160,8 @@ static void settings_defaults(void)
         brk_mbc_defaults(&set.mbc[k]);
         brk_fxx_defaults(&set.fxx[k], set.fx.slot[k].type);
     }
-    {   /* the ARP page's keys: three filters (low, band, high), crunch, drive, ring mod, flanger, a gate, tape wow,
-         * a delay and a reverb throw */
-        static const uint8_t T[NPFX] = {FXT_FILTER, FXT_FILTER, FXT_FILTER, FXT_CRUNCH, FXT_DRIVE, FXT_RING,
-                                        FXT_FLANGER, FXT_TREMOLO, FXT_TAPE, FXT_DELAY, FXT_REVERB};
-        static const float P[NPFX][4] = {{0.40f, 0.55f, 0.0f, 1.0f}, {0.62f, 0.40f, 1.0f, 1.0f},
-                                         {0.60f, 0.70f, 0.5f, 1.0f}, {0.75f, 0.60f, 0.3f, 1.0f},
-                                         {0.60f, 0.50f, 0.6f, 1.0f}, {0.45f, 0.30f, 0.0f, 1.0f},
-                                         {0.45f, 0.80f, 0.85f, 1.0f}, {0.60f, 1.00f, 0.0f, 1.0f},
-                                         {0.50f, 0.50f, 0.70f, 1.0f}, {2.0f / 7.0f, 0.60f, 0.5f, 0.8f},
-                                         {0.75f, 0.40f, 0.25f, 0.6f}};
-        for (k = 0; k < NPFX; k++) {
-            brk_fx_slot_defaults(&set.pfx[k], T[k]);
-            set.pfx[k].on = 1u;
-            set.pfx[k].p[0] = P[k][0];
-            set.pfx[k].p[1] = P[k][1];
-            set.pfx[k].p[2] = P[k][2];
-            set.pfx[k].mix = P[k][3];
-            brk_fxx_defaults(&set.pfxx[k], T[k]);
-        }
-    }
+    arp_defaults(NPFX);
+    set.arp_pl = 1u;
 }
 
 /* LOAF BREAKER's built-in kicks' part outside kick_t (its app.c KT_X, 0.9.95, FLEXOR): their SYNTH (KS_*) and KICK
@@ -663,6 +670,11 @@ void app_init(void)
         int sz = plat_store_size(OBJ_SETTINGS);
         if (sz < (int)SET_SIZE_MIN || sz > (int)sizeof set || plat_store_load(OBJ_SETTINGS, &set, (uint32_t)sz) != sz)
             set.magic = 0u;
+        else if (sz <= (int)offsetof(settings_t, arp_pl)) {   /* (a save from before 21 Dec 2026: the ARP page's
+                                                               * three filters, crunch and drive become PlayLoop FM's) */
+            arp_defaults(5u);
+            set.arp_pl = 1u;
+        }
     }
     if (set.magic != SET_MAGIC || set.tempo_x10 < 400u || set.tempo_x10 > 3000u || set.swing < 50u ||
         set.swing > 75u) {

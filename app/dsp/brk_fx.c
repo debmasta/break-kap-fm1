@@ -10,6 +10,7 @@
 #define c_log2 brk_log2f_c
 #define c_tan_pi brk_tan_pi_c
 #define FL_LEN 256u
+#define ORBE_NOTES 11u
 /* the block-rate code (settings mapped once a block, defaults): small, not fast; the per-sample code stays -O2 */
 #if defined(__clang__)
 #define BRK_COLD __attribute__((noinline, minsize))
@@ -27,7 +28,8 @@ static brk_fx_t fx;                      /* the render's copy */
 static float lim_gain = 1.0f, dj_s;      /* the limiter; the DJ filter's smoothed position */
 static svf_t dj_b, dj_e, dj_v;           /* the DJ filter: on the break, its echo throw, its reverb throw */
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
-                                            "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP"};
+                                            "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP",
+                                            "CRUSH", "FUZZ", "COMB", "ORBE", "FM"};
 const char *const BRK_DLY_DIV_NAME[BRK_DLY_DIVS] = {"1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1/8T", "1/4T"};
 static const float DLY_STEPS[BRK_DLY_DIVS] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 4.0f / 3.0f, 8.0f / 3.0f};
 const char *const BRK_TREM_DIV_NAME[BRK_TREM_DIVS] = {"1/2", "1/4", "1/8", "1/16", "1/32", "1/8T"};
@@ -105,6 +107,11 @@ BRK_COLD void brk_fxx_defaults(brk_fxx_t *x, int type)
         {0.1f, 0.50117f, 0.0f, 0.0f},    /* TAPE: a little flutter, wow at 0.55 Hz, no hiss */
         {0.0f, 0.0f, 0.0f, 0.0f},        /* MB COMP (its detail is brk_mbc_t) */
         {0.0f, 1.0f, 0.0f, 0.0f},        /* CLIP: no bias, 0 dB out */
+        {0.0f, 0.0f, 0.0f, 0.0f},        /* CRUSH */
+        {0.0f, 0.0f, 0.0f, 0.0f},        /* FUZZ */
+        {0.0f, 0.0f, 0.0f, 0.0f},        /* COMB */
+        {0.0f, 0.0f, 0.0f, 0.0f},        /* ORBE */
+        {0.0f, 0.0f, 0.0f, 0.0f},        /* FM */
     };
     uint32_t t = (uint32_t)type < BRK_NFXT ? (uint32_t)type : 0u, i;
     for (i = 0; i < 4u; i++)
@@ -400,6 +407,11 @@ BRK_COLD void brk_fx_slot_defaults(brk_fxslot_t *s, int type)
         {0.4f, 0.5f, 0.15f, 1.0f},       /* TAPE: 10 dB of drive, a little wow */
         {0.5f, 0.35f, 0.45f, 1.0f},      /* MULTIBAND: the low held down, the rest lighter */
         {0.4f, 0.5f, 0.06f, 1.0f},       /* CLIP: +10 dB in, a middling knee, -0.7 dB */
+        {0.6f, 0.0f, 0.0f, 1.0f},        /* CRUSH: held 15 samples, 12 steps (PlayLoop FM's) */
+        {0.5f, 0.0f, 0.0f, 1.0f},        /* FUZZ: x17 into the clip */
+        {70.0f / 95.0f, 2.0f / 3.0f, 0.0f, 1.0f},   /* COMB: 70 % feedback, swept over 2 bars */
+        {0.3f, 0.684f, 0.4375f, 1.0f},   /* ORBE: C3, PlayLoop FM's decay and tone */
+        {0.5f, 0.4f, 0.25f, 1.0f},       /* FM: 200 Hz, 1 ms deep, the right a quarter turn behind */
     };
     uint32_t t = (uint32_t)type < BRK_NFXT ? (uint32_t)type : 0u;
     s->type = (uint8_t)t;
@@ -777,9 +789,47 @@ BRK_COLD static void slot_block(uint32_t k, const float *x)
         c->q[0] = 1.0f / (1.0f + x1 * x1 * 400.0f);
         break;
     }
+    case FXT_CRUSH:                      /* PlayLoop FM's: a: samples held, b: the steps (amount: longer, fewer) */
+        c->a = 2.0f + (float)(int32_t)(p0 * 22.0f);
+        c->b = 24.0f - p0 * 20.0f;
+        break;
+    case FXT_FUZZ:                       /* PlayLoop FM's: g, the gain into a hard clip */
+        c->g = 2.0f + p0 * p0 * 60.0f;
+        break;
+    case FXT_COMB: {                     /* PlayLoop FM's: g the feedback, a the sweep's step (1/2 .. 4 bars) */
+        static const float BARS[4] = {0.5f, 1.0f, 2.0f, 4.0f};
+        c->g = 0.95f * p0;
+        c->a = p_bpm / (240.0f * BARS[brk_idx(p1, 4u)] * (float)BRK_SR);
+        break;
+    }
+    case FXT_ORBE: {                     /* PlayLoop FM's: a the note's period (samples), b the loop's gain, g its tone */
+        static const uint8_t NOTE[ORBE_NOTES] = {41, 43, 46, 48, 51, 53, 55, 58, 60, 63, 65};   /* C minor pentatonic */
+        c->a = (float)BRK_SR / (440.0f * c_exp2(((float)NOTE[brk_idx(p0, ORBE_NOTES)] - 69.0f) * (1.0f / 12.0f)));
+        c->b = 0.9f + 0.095f * p1;
+        c->g = 0.1f + 0.8f * p2;
+        break;
+    }
+    case FXT_FM:                         /* the sound read from a line its depth swings through, at FREQ: a the carrier's
+                                          * step, b the depth (samples), g the right's phase behind */
+        c->a = 20.0f * c_exp2(p0 * 6.64f) / (float)BRK_SR;
+        c->b = 1.0f + 110.0f * p1;
+        c->g = 0.5f * p2;
+        break;
     default:
         break;
     }
+}
+
+#define ORBE_LEN (2u * FL_LEN)           /* ORBE's line: both of the flanger's, end to end (F2 the lowest) */
+BRK_INL float ob_read(const float *buf, uint32_t w, float d)
+{
+    float r = (float)w - d, t;
+    int32_t i;
+    while (r < 0.0f)
+        r += (float)ORBE_LEN;
+    i = (int32_t)r;
+    t = r - (float)i;
+    return buf[(uint32_t)i % ORBE_LEN] * (1.0f - t) + buf[(uint32_t)(i + 1) % ORBE_LEN] * t;
 }
 
 BRK_INL void slot_run(uint32_t k, float *xl, float *xr)
@@ -1027,6 +1077,58 @@ BRK_INL void slot_run(uint32_t k, float *xl, float *xr)
             s->ph -= 1.0f;
         break;
     }
+    case FXT_CRUSH:                      /* PlayLoop FM's crush: held, then on coarse steps */
+        s->hph -= 1.0f;
+        if (s->hph <= 0.0f) {
+            s->hph = c->a;
+            s->hold[0] = (float)(int32_t)(yl * c->b) / c->b;
+            s->hold[1] = (float)(int32_t)(yr * c->b) / c->b;
+        }
+        yl = s->hold[0];
+        yr = s->hold[1];
+        break;
+    case FXT_FUZZ:                       /* PlayLoop FM's fuzz: hard clip, cheap and nasty */
+        yl *= c->g;
+        yr *= c->g;
+        yl = (yl > 1.0f ? 1.0f : yl < -1.0f ? -1.0f : yl) * 0.55f;
+        yr = (yr > 1.0f ? 1.0f : yr < -1.0f ? -1.0f : yr) * 0.55f;
+        break;
+    case FXT_COMB: {                     /* PlayLoop FM's comb: a flanger with feedback, 0.3 .. 4.9 ms, swept */
+        float d = (0.3f + 4.6f * (0.5f - 0.5f * brk_sin_turns(s->ph))) * 44.1f, y = fl_read(s->fl[0], s->w, d), w;
+        w = 0.5f * (yl + yr) + y * c->g;
+        s->fl[0][s->w] = w > 1.5f ? 1.5f : w < -1.5f ? -1.5f : w;
+        s->w = (s->w + 1u) % FL_LEN;
+        yl = 0.75f * (yl + y);
+        yr = 0.75f * (yr + y);
+        s->ph += c->a;
+        if (s->ph >= 1.0f)
+            s->ph -= 1.0f;
+        break;
+    }
+    case FXT_ORBE: {                     /* PlayLoop FM's orbe: a resonator on the note, a damped loop held under 1;
+                                          * the sound goes in at MIX (a pad: while held), it rings out on its own */
+        float *buf = &s->fl[0][0], y = ob_read(buf, s->w, c->a), w;
+        s->lp[0] += c->g * (y - s->lp[0]);
+        w = 0.4f * (yl + yr) * c->mix + s->lp[0] * c->b;
+        w = w > 1.5f ? 1.5f : w < -1.5f ? -1.5f : w;
+        buf[s->w] = w - w * w * w * (4.0f / 27.0f);
+        s->w = (s->w + 1u) % ORBE_LEN;
+        *xl = yl * (1.0f - 0.2f * c->mix) + y * 1.6f;
+        *xr = yr * (1.0f - 0.2f * c->mix) + y * 1.6f;
+        return;
+    }
+    case FXT_FM: {                       /* the sound's phase swung at the carrier's rate: sidebands round each note */
+        float dl = 2.0f + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph)), dr = 2.0f + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph + c->g));
+        s->fl[0][s->w] = yl;
+        s->fl[1][s->w] = yr;
+        yl = fl_read(s->fl[0], s->w, dl);
+        yr = fl_read(s->fl[1], s->w, dr);
+        s->w = (s->w + 1u) % FL_LEN;
+        s->ph += c->a;
+        if (s->ph >= 1.0f)
+            s->ph -= 1.0f;
+        break;
+    }
     default:
         return;
     }
@@ -1204,7 +1306,8 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         q.dub_on = dub_on;
         for (k = 0; k < BRK_PAD_V; k++) {
             q.pad_on[k] = (float)(pads_on >> k & 1u);
-            q.pad_send[k] = (uint8_t)(sc[BRK_FX_SLOTS + k].type == FXT_REVERB || sc[BRK_FX_SLOTS + k].type == FXT_DELAY);
+            q.pad_send[k] = (uint8_t)(sc[BRK_FX_SLOTS + k].type == FXT_REVERB || sc[BRK_FX_SLOTS + k].type == FXT_DELAY ||
+                                      sc[BRK_FX_SLOTS + k].type == FXT_ORBE);
             pad_pk[k] = 0.0f;
         }
         fx_samples_p(&q, in, thru, echo, verb, post, l, r, n);

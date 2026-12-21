@@ -1,13 +1,14 @@
 # CHOPPAH: the ARP page (PRD B-55). The white keys play slices; each black key an effect slot over the whole mix,
 # on while held, shown in the FX page's view (K1-K4 its settings, PRESETS its effect, ALGORITHM the key, ARP again its
-# part); SEL + a black key latches it. Four voices: a fifth key takes over the oldest.
+# part); SEL + a black key latches it. Four voices: a fifth key takes over the oldest. (BREAK KAP FM-1: key 1 is
+# PlayLoop FM's ORBE, which rings out after it is let go)
 #   app/build/host/choppah_host tests/scenarios/arp.txt app/build/scenarios
 wait 2600
 tap ARP
 wait 150
 expect page 9
 expect pfx_sel 0
-expect pfx_type 1
+expect pfx_type 17
 shot a_page.png
 tap PLAY
 wait 600
@@ -20,14 +21,13 @@ key b0 down
 wait 100
 expect pfx_on 1
 expect pfx_voices 1
-turn K1 -40 10
 wait 200
 peakreset
 wait 500
-expect peak_db_max -20
+expect peak_db_min -24
 shot a_held.png
 key b0 up
-wait 300
+wait 2500
 expect pfx_on 0
 expect pfx_voices 0
 expect pfx_busy 0

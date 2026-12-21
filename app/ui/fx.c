@@ -31,7 +31,8 @@ static const char *const FXP_NAME[BRK_NFXT][3] = {
     {"", "", ""}, {"CUTOFF", "RESO", "MODE"}, {"BITS", "RATE", "DRIVE"}, {"GAIN", "TONE", "LEVEL"},
     {"AMOUNT", "ATTACK", "RELEASE"}, {"RATE", "DEPTH", "FEEDBK"}, {"FREQ", "SPREAD", ""}, {"RATE", "DEPTH", "PAN"},
     {"SIZE", "TONE", "PRE"}, {"TIME", "FEEDBK", "TONE"}, {"LOW", "MID", "HIGH"}, {"DRIVE", "WARMTH", "WOW"},
-    {"LOW", "MID", "HIGH"}, {"DRIVE", "KNEE", "CEILING"}};
+    {"LOW", "MID", "HIGH"}, {"DRIVE", "KNEE", "CEILING"},
+    {"AMOUNT", "", ""}, {"AMOUNT", "", ""}, {"FEEDBK", "SWEEP", ""}, {"NOTE", "DECAY", "TONE"}, {"FREQ", "DEPTH", "SPREAD"}};
 
 /* ------------------------------------------------------- MB COMP's detail --- */
 /* (PRD A-49a) an MB COMP focused has six parts: AMOUNT (the slot's own knobs: each band's amount, MIX), each band's
@@ -219,7 +220,7 @@ static const xk_t XK[] = {
     {"BIAS", XU_PCT, 0, 0, {{0}}},
     {"OUTPUT", XU_DB, 0, 0, {.r = {-12.0f, 0.0f}}},
 };
-static const uint8_t XK_AT[BRK_NFXT + 1] = {0, 0, 3, 5, 8, 11, 14, 16, 18, 22, 25, 29, 32, 32, 34};
+static const uint8_t XK_AT[BRK_NFXT + 1] = {0, 0, 3, 5, 8, 11, 14, 16, 18, 22, 25, 29, 32, 32, 34, 34, 34, 34, 34, 34};
 static const xk_t *xk(uint32_t ty, int i)   /* effect ty's MORE knob i, 0 for none */
 {
     uint32_t a = XK_AT[ty % BRK_NFXT] + (uint32_t)(i & 3);
@@ -418,6 +419,21 @@ static void fx_value(uint32_t slot, int i, char *t)
         return;
     }
     case FXT_RING * 4 + 0: hz_text(20.0f * brk_exp2f(v * 6.64f), t); return;
+    case FXT_CRUSH * 4 + 0:
+    case FXT_FUZZ * 4 + 0: pct_text(v, t); return;
+    case FXT_COMB * 4 + 0: pct_text(v * 0.95f, t); return;
+    case FXT_COMB * 4 + 1: {
+        static const char *const B[4] = {"1/2 BAR", "1 BAR", "2 BARS", "4 BARS"};
+        text_cat(t, B[brk_idx(v, 4u)]);
+        return;
+    }
+    case FXT_ORBE * 4 + 0: {             /* C minor pentatonic, F2 .. F4 */
+        static const char *const N[11] = {"F2", "G2", "A#2", "C3", "D#3", "F3", "G3", "A#3", "C4", "D#4", "F4"};
+        text_cat(t, N[brk_idx(v, 11u)]);
+        return;
+    }
+    case FXT_FM * 4 + 0: hz_text(20.0f * brk_exp2f(v * 6.64f), t); return;
+    case FXT_FM * 4 + 1: hundredths_text((1.0f + 110.0f * v) / 44.1f, t); text_cat(t, "MS"); return;
     case FXT_REVERB * 4 + 1: text_cat(t, v < 0.34f ? "BRIGHT " : v < 0.67f ? "WARM " : "DARK ");
         {
             char d[8];
