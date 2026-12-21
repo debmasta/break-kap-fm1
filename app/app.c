@@ -97,6 +97,10 @@ typedef struct {
     uint8_t snsamp;
     /* (appended 21 Dec 2026, BREAK KAP FM-1: the SONG last loaded or saved, 1 .. SONGS; 0 none: ui/song.c) */
     uint8_t song;
+    /* (appended 21 Dec 2026, BREAK KAP FM-1: the song's CHAIN of patterns, ui/song.c: each entry the pattern (low
+     * nibble) and its rounds - 1 (high); chain_n of them; chain_on: PLAY runs it) */
+    uint8_t chain[32];
+    uint8_t chain_n, chain_on;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");

@@ -1,0 +1,51 @@
+# BREAK KAP FM-1: a song's CHAIN of patterns. On SONGS (SEL + HOME), REC writes it: black key n adds pattern n, the
+# same key again at once one more round; K2 turns it on; PLAY runs it (P1, P2 twice, P3, then P1 again)
+#   app/build/host/choppah_host tests/scenarios/chain.txt app/build/scenarios
+wait 2600
+press SEL
+tap HOME
+release SEL
+wait 200
+tap REC
+tapkey b0
+wait 300
+tapkey b1
+wait 300
+tapkey b1
+wait 300
+tapkey b2
+wait 200
+expect chain_n 3
+shot ch_rec.png
+tap REC
+turn K2 1 10
+wait 200
+expect pattern 0
+tap PLAY
+wait 1000
+expect pattern 0
+expect chain_pos 0
+shot ch_play.png
+wait 2800
+expect pattern 1
+expect chain_pos 1
+wait 2800
+expect pattern 1
+wait 2800
+expect pattern 2
+expect chain_pos 2
+wait 2800
+expect pattern 0
+expect chain_pos 0
+tap PLAY
+wait 300
+press SEL
+tap REC
+release SEL
+expect chain_n 3
+tap REC
+press SEL
+tap REC
+release SEL
+wait 100
+expect chain_n 0

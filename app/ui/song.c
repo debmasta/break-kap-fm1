@@ -7,7 +7,11 @@
  * name (the custom break moves the others along).
  *   a white key: that song shown; again: loaded (playing: at the loop's end, as a pattern)
  *   SAVE: the moment into the song shown (another's song: SAVE again to replace it)
- *   SEL + REC: the song shown cleared (twice) */
+ *   SEL + REC: the song shown cleared (twice)
+ * Each song has its CHAIN of patterns (in the settings: it goes with the song): REC on SONGS writes it, a black key
+ * 1-11 adding that pattern (the same key again at once: one more round, up to 16), SEL + REC clearing it; K2 turns it
+ * on: PLAY starts on its first pattern and it runs, looping back to the start. SEL + PRESETS still forces a pattern
+ * (the chain goes on from that pattern's entry). */
 
 #define SONGS 15u
 #define SONG_BASE 0xA5000u               /* (CU_BASE's 14 sectors end here) */
@@ -34,6 +38,15 @@ static int8_t song_next = -1;            /* a song asked while playing: it comes
 static uint32_t song_arm_t;              /* the song shown tapped (load on the next tap), SAVE to replace, SEL + REC to
                                           * clear: when (plat_ms | 1), with which */
 static uint8_t song_arm;                 /* 1 load, 2 replace, 3 clear */
+static uint8_t song_crec;                /* REC on SONGS: the black keys write the chain */
+static uint32_t chain_key_t;             /* (the last black key written: when) */
+static uint8_t chain_pos, chain_rep;     /* the entry playing, its round (0 ..) */
+static uint8_t chain_was;                /* playing, at the last tick */
+static int32_t chain_step = -1;          /* the step, at the last tick */
+static void chain_draw(int32_t y);
+static void chain_start(void);
+#define CH_PAT(e) ((uint32_t)set.chain[e] & 15u)
+#define CH_ROUNDS(e) (((uint32_t)set.chain[e] >> 4) + 1u)
 
 static const song_hdr_t *song_hdr(uint32_t i) { return (const song_hdr_t *)plat_data(SONG_BASE + i * SONG_SIZE); }
 static int song_check(uint32_t i)
@@ -170,6 +183,7 @@ static int song_load(uint32_t i)
         break_ask(brk);
     settings_apply();
     pat_apply();
+    chain_start();                       /* (its chain from the start) */
     set_dirty = 1u;
     return 0;
 }
@@ -319,12 +333,161 @@ static void draw_songs(void)
                 cv_text(170, 152, &FONT_XS, bp, C_GRAY);
             } else
                 cv_text(70, 152, &FONT_T, "EMPTY", C_DIM);
-            cv_text(4, 172, &FONT_XS,
+            chain_draw(168);
+            cv_text(4, 181, &FONT_XS,
                     song_arm == 2u ? "SAVE AGAIN: REPLACE" : song_arm == 3u ? "SEL+REC AGAIN: CLEAR"
+                    : song_crec ? "BLACK KEY: ADD   SEL+REC: CLEAR"
                     : song_has >> s & 1u ? "KEY AGAIN: LOAD   SAVE: KEEP HERE" : "SAVE: KEEP THIS MOMENT HERE",
                     song_arm >= 2u ? C_AMB : C_DIM);
         }
         cv_oy = 0;
         cv_blit(0, (uint32_t)top);
     }
+}
+
+/* ---- the CHAIN ---- */
+
+static uint32_t tlen(const char *t)
+{
+    uint32_t n = 0u;
+    while (t[n])
+        n++;
+    return n;
+}
+
+static void chain_jump(uint32_t want)    /* the pattern now (the chain's start), as pattern_go stopped */
+{
+    if (want == set.pattern || want >= NPAT)
+        return;
+    psn_take(set.pattern);
+    set.pattern = (uint8_t)want;
+    psn_apply(set.pattern);
+    pat_apply();
+    pat_next = -1;
+}
+static void chain_plan(void);
+static void chain_start(void)            /* the chain from its first entry */
+{
+    chain_pos = 0u;
+    chain_rep = 0u;
+    if (set.chain_on && set.chain_n) {
+        chain_jump(CH_PAT(0));
+        chain_plan();
+    }
+}
+static void chain_plan(void)             /* the next round's pattern asked (at the loop's end), if another */
+{
+    uint32_t n = set.chain_n, w;
+    if (!n)
+        return;
+    w = chain_rep + 1u < CH_ROUNDS(chain_pos) ? CH_PAT(chain_pos) : CH_PAT((chain_pos + 1u) % n);
+    if (w != set.pattern && pat_next < 0)
+        pat_next = (int8_t)w;
+}
+/* every pass of the main loop (before the pattern's switch): the chain followed, round by round */
+static void chain_tick(const brk_status_t *st)
+{
+    uint32_t n = set.chain_n, j;
+    int on = set.chain_on && n;
+    if (on && st->playing && !chain_was) {   /* PLAY: from its first entry */
+        chain_start();
+        if (ui.page == PG_SONG)
+            ui.redraw |= RG_BLOCKS;
+    } else if (on && st->playing && st->step >= 0 && chain_step >= 0 && st->step < chain_step) {   /* a round */
+        if (chain_pos >= n)
+            chain_pos = 0u;
+        if (++chain_rep >= CH_ROUNDS(chain_pos)) {
+            chain_pos = (uint8_t)((chain_pos + 1u) % n);
+            chain_rep = 0u;
+        }
+        if (CH_PAT(chain_pos) != set.pattern)   /* another pattern forced (SEL + PRESETS): on from its entry */
+            for (j = 1; j <= n; j++)
+                if (CH_PAT((chain_pos + j) % n) == set.pattern) {
+                    chain_pos = (uint8_t)((chain_pos + j) % n);
+                    chain_rep = 0u;
+                    break;
+                }
+        chain_plan();
+        if (ui.page == PG_SONG)
+            ui.redraw |= RG_BLOCKS;
+    }
+    chain_was = (uint8_t)st->playing;
+    chain_step = st->step;
+}
+static void chain_key(uint32_t i, uint32_t now)   /* REC on SONGS: black key i written into the chain */
+{
+    char t[16];
+    uint32_t n = set.chain_n;
+    if (n && CH_PAT(n - 1u) == i && now - chain_key_t < 1500u && CH_ROUNDS(n - 1u) < 16u)
+        set.chain[n - 1u] = (uint8_t)(set.chain[n - 1u] + 16u);
+    else if (n < sizeof set.chain)
+        set.chain[set.chain_n++] = (uint8_t)i;
+    else {
+        app_say("CHAIN", "FULL");
+        return;
+    }
+    chain_key_t = now;
+    n = set.chain_n;
+    t[0] = 'P';
+    t[1] = 0;
+    int_text((int32_t)i + 1, t + 1);
+    if (CH_ROUNDS(n - 1u) > 1u) {
+        text_cat(t, " X");
+        int_text((int32_t)CH_ROUNDS(n - 1u), t + tlen(t));
+    }
+    app_say("CHAIN", t);
+    set_dirty = 1u;
+    ui.redraw |= RG_BLOCKS;
+}
+static void chain_clear(void)
+{
+    set.chain_n = 0u;
+    chain_pos = chain_rep = 0u;
+    app_say("CHAIN", "CLEARED");
+    set_dirty = 1u;
+    ui.redraw |= RG_BLOCKS | RG_FOOT;
+}
+static void chain_switch(int32_t d)      /* K2 on SONGS */
+{
+    set.chain_on = d > 0;
+    if (set.chain_on && !set.chain_n)
+        app_say("CHAIN ON", "EMPTY");
+    else
+        app_say("CHAIN", set.chain_on ? "ON" : "OFF");
+    if (set.chain_on) {                  /* (playing: from where it is) */
+        chain_pos = 0u;
+        chain_rep = 0u;
+        if (set.chain_n && playing_now())
+            chain_plan();
+    }
+    set_dirty = 1u;
+    ui.redraw |= RG_BLOCKS | RG_FOOT;
+}
+/* the chain as the page shows it: entries from a little before the one playing, "1 1X2 3", the one playing marked */
+static void chain_draw(int32_t y)
+{
+    uint32_t n = set.chain_n, e, from = 0u;
+    int32_t x;
+    x = cv_text(4, y, &FONT_XS, song_crec ? "REC" : "CHAIN", song_crec ? C_RECW : set.chain_on ? C_HI : C_DIM) + 6;
+    if (!n) {
+        cv_text(x, y, &FONT_XS, song_crec ? "BLACK KEYS: PATTERNS" : "EMPTY", C_DIM);
+        return;
+    }
+    if (set.chain_on && chain_pos > 2u && n > 9u)
+        from = chain_pos - 2u;
+    for (e = from; e < n && x < 228; e++) {
+        char t[8];
+        int cur = set.chain_on && playing_now() && e == chain_pos;
+        t[0] = 0;
+        int_text((int32_t)CH_PAT(e) + 1, t);
+        if (CH_ROUNDS(e) > 1u) {
+            text_cat(t, "X");
+            int_text((int32_t)CH_ROUNDS(e), t + tlen(t));
+        }
+        if (cur)
+            cv_rect(x - 2, y - 1, text_w(&FONT_XS, t) + 4, 10, C_HI);
+        x = cv_text(x, y, &FONT_XS, t, cur ? C_BLACK : set.chain_on ? C_WHITE : C_GRAY) + 6;
+    }
+    if (e < n)
+        cv_text(230, y, &FONT_XS, ">", C_DIM);
 }

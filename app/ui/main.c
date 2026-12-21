@@ -54,6 +54,8 @@ static void knob_turn(int k, int32_t d)
     if (ui.page == PG_SONG) {            /* SONGS: K1 the song shown */
         if (k == EN_K1)
             song_turn(d);
+        else if (k == EN_K2)
+            chain_switch(d);
         return;
     }
     if (ui.page == PG_GLOBAL) {
@@ -293,6 +295,9 @@ static void input(void)
             ui.erase |= (uint16_t)(1u << i);   /* SEL + a black key with REC: its pad erased where it is held */
             ui.tap_combo = 1u;           /* (not a tap) */
             app_say("ERASE", PAD_TITLE[i]);
+        } else if (kdn >> BK[i] & 1u && ui.page == PG_SONG && song_crec) {
+            chain_key(i, now);           /* (REC on SONGS: the chain written) */
+            ui.erase |= (uint16_t)(1u << i);   /* (its release plays nothing either) */
         } else if (kdn >> BK[i] & 1u && ui.page != PG_ARP) {
             brk_pad((int)i, 1);
             ui.pad_focus = (int8_t)i;
@@ -385,9 +390,17 @@ static void input(void)
         ui.redraw |= RG_FOOT | RG_BLOCKS;
         page_say();
     }
-    if (bdn & 1u << B_REC && btn & 1u << B_SEL && ui.page == PG_SONG) {   /* (on SONGS: the song shown) */
-        song_clear_key(now);
+    if (bdn & 1u << B_REC && btn & 1u << B_SEL && ui.page == PG_SONG) {   /* (on SONGS: the chain writing, the
+                                                                            * chain; else the song shown) */
+        if (song_crec)
+            chain_clear();
+        else
+            song_clear_key(now);
         ui.tap_combo = 1u;
+    } else if (bdn & 1u << B_REC && ui.page == PG_SONG) {   /* REC on SONGS: the chain written by the black keys */
+        song_crec ^= 1u;
+        app_say("CHAIN REC", song_crec ? "ON" : "OFF");
+        ui.redraw |= RG_BLOCKS;
     } else if (bdn & 1u << B_REC && btn & 1u << B_SEL) {   /* SEL + REC: clear (on SEQ its lane; else the pattern) */
         seq_clear(ui.page == PG_SEQ);
     } else if (bdn & 1u << B_REC) {      /* REC: record the keys and MIDI notes into the pattern while playing */
@@ -655,6 +668,8 @@ static void knob_value(int i, char *t)  /* the page's knob i (0..3), as shown un
     if (ui.page == PG_SONG) {            /* SONGS: K1 the song shown */
         if (i == 0)
             int_text((int32_t)song_sel + 1, t);
+        else if (i == 1)
+            text_cat(t, set.chain_on ? "ON" : "OFF");
         return;
     }
     if (ui.page == PG_TAP) {
@@ -881,7 +896,7 @@ static const char *foot_knob(uint32_t i, char *t)
                                               {"", "", "", ""},
                                               {"TEMPO", "FINE", "HALF / X2", "CLICK"},
                                               {"P1", "P2", "P3", "MIX"},
-                                              {"SONG", "", "", ""}};
+                                              {"SONG", "CHAIN", "", ""}};
     static const char *const KN_PITCH[4] = {"PITCH", "GRAIN", "SNAP", "RESET ALL"};
     static const char *const KN_GROOVE[4] = {"SWING", "DRUMS", "", ""};
     static const char *const KN_BTA[4] = {"BT AUDIO", "DEVICE", "SCAN", "CONNECT"};
@@ -1123,6 +1138,9 @@ void app_frame(void)
     ch_bta_poll(now);
     brk_status(&st);
     b = brk_get_break();
+    chain_tick(&st);                     /* (the CHAIN, song.c: its next pattern asked) */
+    if (ui.page != PG_SONG)
+        song_crec = 0u;
     if (song_next >= 0 && (!st.playing || (st.step >= 0 && (uint32_t)st.step + 1u >= pat_len()))) {
         int32_t sn = song_next;          /* a song asked while playing: in for the loop's next round */
         song_next = -1;
@@ -1605,8 +1623,8 @@ int app_expect(const char *what, int *got)
                                     "mb_solo", "mb_thr_low", "mb_slot2_thr_low", "pfx_type", "pfx_voices",
                                     "pfx_busy", "pads", "midi_ch", "midi_out", "fx1_mix", "fx1_type", "gate",
                                     "step", "pat_next", "key", "key_n", "klen0", "n_user", "n_breaks", "tempo_x10",
-                                    "song", "song_has"};
-    int v[42];
+                                    "song", "song_has", "chain_n", "chain_pos"};
+    int v[44];
     uint32_t i;
     brk_status_t st;
     v[0] = ui.page;
@@ -1656,7 +1674,9 @@ int app_expect(const char *what, int *got)
     v[39] = set.tempo_x10;
     v[40] = set.song;                    /* (BREAK KAP FM-1: SONGS) */
     v[41] = song_has;
-    for (i = 0; i < 42u; i++)
+    v[42] = set.chain_n;
+    v[43] = chain_pos;
+    for (i = 0; i < 44u; i++)
         if (!strcmp(what, W[i])) {
             *got = v[i];
             return 1;

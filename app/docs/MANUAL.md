@@ -705,6 +705,12 @@ Bluetooth, the click, the pitch's mode and snap) stays as it is.
 | SAVE | Keeps the moment in the song shown. A song other than the one loaded: SAVE again to replace it |
 | SEL + REC, twice | Clears the song shown |
 
+**The chain.** Each song has a chain of patterns that plays them in order. On SONGS, **REC** writes it: a black key
+1–11 adds that pattern; the same key again at once gives it one more round (up to 16); **SEL + REC** (REC on) clears
+it. **K2** turns it on: PLAY starts on its first pattern and it runs through, looping back to the start, each pattern
+coming in at the loop's end. SEL + PRESETS still forces a pattern; the chain goes on from that pattern's place. The
+chain is kept with the song (and by SAVE).
+
 The song loaded is drawn lit, the one shown outlined. SAVE elsewhere still keeps the moment for power-on; a song
 saved is kept at once.
 
