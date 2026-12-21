@@ -29,5 +29,5 @@ tap EDIT
 wait 200
 expect page 7
 shot cl_edit.png
-turn PRESETS 1 10
+turn PRESET 1 10
 wait 1200

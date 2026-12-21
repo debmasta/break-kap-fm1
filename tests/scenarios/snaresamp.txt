@@ -1,0 +1,58 @@
+# BREAK KAP FM-1: the SNARE a break's own (tools/prep_snares.py): the Amen's at the start; PRESETS turns through the
+# 909, TIGHT, FAT, GABBER and the breaks' snares; TUNE a semitone a detent; it plays on the SNARE lane
+#   app/build/host/choppah_host tests/scenarios/snaresamp.txt app/build/scenarios
+wait 2600
+tap LFO
+wait 100
+turn K1 -50 10
+turn K2 -50 10
+wait 100
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+wait 100
+expect seq_lane 3
+tapkey w5
+tapkey w13
+wait 100
+tap EDIT
+tap EDIT
+wait 300
+expect page 7
+shot sn_amen.png
+tap PLAY
+wav snare_amen.wav
+peakreset
+wait 1500
+expect peak_db_min -30
+wavstop
+turn PRESET 2 10
+wait 200
+shot sn_think.png
+wav snare_think.wav
+peakreset
+wait 1500
+expect peak_db_min -30
+wavstop
+turn PRESET -6 10
+wait 200
+shot sn_909.png
+wav snare_909.wav
+peakreset
+wait 1500
+expect peak_db_min -30
+wavstop
+turn PRESET -1 10
+wait 200
+shot sn_worm.png
+turn K2 3 10
+wait 200
+shot sn_tune.png
+tap SAVE
+wait 300
+reboot
+wait 2600
+tap EDIT
+wait 300
+shot sn_reboot.png

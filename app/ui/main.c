@@ -538,9 +538,26 @@ static void input(void)
             fx_type_turn(d);             /* the focused slot's effect (ARP: the shown key's) */
         else if (k == EN_PRESET && ui.page == PG_PERC) {   /* a built-in snare or hat */
             uint8_t *pr = &ui.ppreset[ui.pvoice % NDRUMV];
-            *pr = (uint8_t)((*pr + (d > 0 ? 1u : PERC_PRESETS - 1u)) % PERC_PRESETS);
-            perc_preset(pv_of(ui.pvoice), ui.pvoice % NDRUMV, *pr);
-            app_say(PERC_VOICE_NAME[ui.pvoice % NDRUMV], PERC_PRESET_NAME[ui.pvoice % NDRUMV][*pr]);
+            if (ui.pvoice % NDRUMV == 0u) {   /* (BREAK KAP: the snare's built-in four, then the breaks' snares) */
+                uint32_t n = PERC_PRESETS + SN_COUNT, c = set.snsamp ? PERC_PRESETS + set.snsamp - 1u : *pr;
+                c = (c + (d > 0 ? 1u : n - 1u)) % n;
+                if (c < PERC_PRESETS) {
+                    *pr = (uint8_t)c;
+                    set.snsamp = 0u;
+                    perc_preset(pv_of(0u), 0u, c);
+                } else {
+                    float lv = set.perc.v[0].level;
+                    perc_preset(pv_of(0u), 0u, 0u);   /* (its SNAP and DRIVE as the 909's, its level kept) */
+                    set.perc.v[0].level = lv;
+                    set.perc.v[0].drive = 0.0f;
+                    snare_sample(c - PERC_PRESETS + 1u);
+                }
+                app_say("SNARE", c < PERC_PRESETS ? PERC_PRESET_NAME[0][c] : SN_NAME[c - PERC_PRESETS]);
+            } else {
+                *pr = (uint8_t)((*pr + (d > 0 ? 1u : PERC_PRESETS - 1u)) % PERC_PRESETS);
+                perc_preset(pv_of(ui.pvoice), ui.pvoice % NDRUMV, *pr);
+                app_say(PERC_VOICE_NAME[ui.pvoice % NDRUMV], PERC_PRESET_NAME[ui.pvoice % NDRUMV][*pr]);
+            }
             ui.redraw |= RG_BLOCKS | RG_FOOT;
             changed();
         } else if (k == EN_PRESET && ui.page == PG_KICK) {   /* a built-in kick (its volume kept) */

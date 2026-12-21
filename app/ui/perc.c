@@ -18,7 +18,21 @@ static void perc_value(int i, char *t)
     t[0] = 0;
     if (!p)
         return;
-    if (!ui.ppage && i == 1)
+    if (!ui.ppage && ui.pvoice % NDRUMV == 0u && set.snsamp && i == 1) {   /* (a break's snare: its pitch) */
+        int32_t st = (int32_t)(*p * 24.0f + 0.5f) - 12;
+        if (st > 0)
+            text_cat(t, "+");
+        int_text(st, t + (st > 0));
+        text_cat(t, " ST");
+    } else if (!ui.ppage && ui.pvoice % NDRUMV == 0u && set.snsamp && i == 2) {   /* (its fade) */
+        float ms = perc_sample_ms(*p);
+        if (ms <= 0.0f)
+            text_cat(t, "FULL");
+        else {
+            int_text((int32_t)(ms + 0.5f), t);
+            text_cat(t, " MS");
+        }
+    } else if (!ui.ppage && i == 1)
         hz_text(perc_tune_hz(ui.pvoice, *p), t);
     else if (!ui.ppage && i == 2) {
         int_text((int32_t)(perc_decay_ms(ui.pvoice, *p) + 0.5f), t);
@@ -32,7 +46,10 @@ static void perc_turn(int i, int32_t d)
     char t[12];
     if (!p)
         return;
-    *p = knob_f(*p, d, 0.02f, 0.0f, 1.0f);
+    if (!ui.ppage && ui.pvoice % NDRUMV == 0u && set.snsamp && i == 1)   /* (a break's snare: a semitone a detent) */
+        *p = brk_clampf((float)((int32_t)(*p * 24.0f + 0.5f) + (d > 0 ? 1 : -1)) * (1.0f / 24.0f), 0.0f, 1.0f);
+    else
+        *p = knob_f(*p, d, 0.02f, 0.0f, 1.0f);
     perc_value(i, t);
     app_say(PERC_KNOB[ui.pvoice % NDRUMV][ui.ppage][i], t);
     ui.redraw |= RG_BLOCKS;
@@ -50,6 +67,10 @@ static void draw_perc(const brk_status_t *st)
     t[0] = 0;
     text_cat(t, PERC_VOICE_NAME[ui.pvoice % NDRUMV]);
     text_cat(t, ui.ppage ? "  SHAPE" : "  SOUND");
+    if (ui.pvoice % NDRUMV == 0u && set.snsamp && set.snsamp <= SN_COUNT) {   /* (a break's snare: its name) */
+        text_cat(t, "  ");
+        text_cat(t, SN_NAME[set.snsamp - 1u]);
+    }
     cv_text(6, 0, &FONT_XS, t, C_GRAY);
     for (i = 0; i < 6u; i++) {
         int32_t x = 6 + (int32_t)(i % 4u) * 58, y = 16 + (int32_t)(i / 4u) * 18;

@@ -17,6 +17,7 @@
 #if defined(__has_include)
 #if __has_include("bank_data.h")
 #include "bank_data.h"
+#include "snare_data.h"
 #define CH_HAVE_BANK 1
 #endif
 #endif
@@ -91,6 +92,9 @@ typedef struct {
     grain_set_t cloud;
     /* (appended 21 Dec 2026, BREAK KAP FM-1: the ARP page's first five keys are PlayLoop FM's; 0 in a save from before) */
     uint8_t arp_pl;
+    /* (appended 21 Dec 2026, BREAK KAP FM-1: the SNARE a sample cut from a break, snare_data.h: 1 .. SN_COUNT; 0 the
+     * synthesised snare) */
+    uint8_t snsamp;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -121,6 +125,18 @@ static void arp_defaults(uint32_t n)
         brk_fxx_defaults(&set.pfxx[k], T[k]);
     }
 }
+/* BREAK KAP FM-1: the SNARE a break's own (snare_data.h, 1 .. SN_COUNT) or 0 the synthesised one; a sample comes in as
+ * recorded: TUNE in the middle (its pitch, +-12 semitones), DECAY all the way up (no fade), TONE open */
+static void snare_sample(uint32_t i)
+{
+    set.snsamp = (uint8_t)(i <= SN_COUNT ? i : 0u);
+    if (!set.snsamp)
+        return;
+    set.perc.v[0].tune = 0.5f;
+    set.perc.v[0].decay = 1.0f;
+    set.perc.v[0].tone = 0.5f;
+}
+
 static void settings_defaults(void)
 {
     uint32_t k;
@@ -162,6 +178,7 @@ static void settings_defaults(void)
     }
     arp_defaults(NPFX);
     set.arp_pl = 1u;
+    snare_sample(1u);                    /* (BREAK KAP: the Amen's snare) */
 }
 
 /* LOAF BREAKER's built-in kicks' part outside kick_t (its app.c KT_X, 0.9.95, FLEXOR): their SYNTH (KS_*) and KICK
@@ -338,6 +355,19 @@ static void settings_apply(void)
         pa.v[PV_STAB].decay = brk_clampf(set.perc.v[1].decay + 0.4f, 0.0f, 1.0f);
         pa.volume = set.perc.volume;
         perc_set(&pa);
+    }
+    {                                    /* (BREAK KAP: the snare's sample, or the synthesis) */
+        static uint8_t sn_was = 0xFFu;   /* (the sample handed over only when it changes: the render never sees
+                                          * it half set) */
+        uint8_t x[PX_N] = {0};
+        uint32_t i = set.snsamp && set.snsamp <= SN_COUNT ? set.snsamp - 1u : 0u;
+        if (set.snsamp && set.snsamp <= SN_COUNT) {
+            if (sn_was != set.snsamp)
+                perc_set_sample(PV_SNARE, SN_DATA[i], SN_LEN[i], SN_RATE);
+            x[PX_RSV] = PX_SAMPLE;
+        }
+        sn_was = set.snsamp;
+        perc_set_x(PV_SNARE, x);
     }
     {
         uint32_t k;
@@ -712,6 +742,8 @@ void app_init(void)
             arp_defaults(5u);
             set.arp_pl = 1u;
         }
+        if (set.magic && sz <= (int)offsetof(settings_t, snsamp))   /* (a save from before: the Amen's snare) */
+            snare_sample(1u);
     }
     if (set.magic != SET_MAGIC || set.tempo_x10 < 400u || set.tempo_x10 > 3000u || set.swing < 50u ||
         set.swing > 75u) {

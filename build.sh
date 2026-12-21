@@ -25,6 +25,12 @@ bank() {   # the breaks marked * in breaks/breaks.txt -> app/bank_data.h (built 
         "$PY" tools/prep_breaks.py --list breaks/breaks.txt --break-slices 16 --transients \
             --header app/bank_data.h -o app/build/bank.bin
     fi
+    # the SNARE's samples, cut from the breaks' own snares -> app/snare_data.h (BREAK KAP FM-1)
+    if [ "$1" = force ] || [ ! -f app/snare_data.h ] ||
+       [ -n "$(find breaks tools/prep_snares.py tools/prep_breaks.py -newer app/snare_data.h \( -name '*.wav' -o -name 'prep_*.py' \) | head -1)" ]; then
+        echo "build.sh: the snares, from the breaks"
+        "$PY" tools/prep_snares.py --header app/snare_data.h
+    fi
 }
 
 case "$1" in

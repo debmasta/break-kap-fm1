@@ -618,13 +618,16 @@ shape is its box in the strip below. Its steps: SEQ's KICK lane (empty to start)
 
 | Voice | Is | Presets |
 | --- | --- | --- |
-| SNARE | Two tuned sines with a pitch drop (the body) and band-passed noise (the snares), with a crack on the hit | 909 · TIGHT · FAT · GABBER |
+| SNARE | A break's own snare, cut from it (the start: the Amen's), or synthesised: two tuned sines with a pitch drop (the body) and band-passed noise (the snares), with a crack on the hit | 909 · TIGHT · FAT · GABBER, then the breaks' snares: AMEN · THINK · DRUMMER · SKULL · HOT PANTS · COLD SWEAT · SPORT · THE WORM |
 | HAT | Six square waves at the 808's ratios and noise, through two high-passes | CLOSED · 808 · OPEN · TRASH |
 
 | Knobs | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- |
 | SOUND | Level | Tune | Decay | Tone (the hat: METAL / NOISE) |
 | SHAPE | Snap (the hat: CUT, the high-pass) | Drive | | |
+
+A break's snare plays as it was recorded: TUNE is its pitch (a semitone a detent, ±12), DECAY a fade (all the way
+up: none, FULL), TONE a low-pass (left) or a high-pass (right); SNAP doesn't change it, DRIVE does.
 
 MIDI notes 38 (D2) play the snare, 42, 44 and 46 the hat, also while stopped. SAVE keeps the drums with the rest.
 (ENV, which used to open SNARE / HAT, is tap tempo now: §3.)

@@ -8,3 +8,4 @@ __pycache__/
 app/web/*
 !app/web/words/
 app/bank_data.h
+app/snare_data.h
