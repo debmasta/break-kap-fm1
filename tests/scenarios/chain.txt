@@ -1,11 +1,13 @@
-# BREAK KAP FM-1: a song's CHAIN of patterns. On SONGS (SEL + HOME), REC writes it: black key n adds pattern n, the
-# same key again at once one more round; K2 turns it on; PLAY runs it (P1, P2 twice, P3, then P1 again)
+# BREAK KAP FM-1: the CHAIN of patterns, HOME's third page. REC writes it: black key n adds pattern n, the same key
+# again at once one more round; K4 turns it on; PLAY runs it (P1, P2 twice, P3, then P1 again). A white key shows a
+# place, again plays from there, SEL + it takes it out; the first empty one adds the pattern playing
 #   app/build/host/choppah_host tests/scenarios/chain.txt app/build/scenarios
 wait 2600
-press SEL
 tap HOME
-release SEL
+tap HOME
 wait 200
+expect page 11
+shot ch_empty.png
 tap REC
 tapkey b0
 wait 300
@@ -18,17 +20,17 @@ wait 200
 expect chain_n 3
 shot ch_rec.png
 tap REC
-turn K2 1 10
+turn K4 1 10
 wait 200
 expect pattern 0
 tap PLAY
 wait 1000
 expect pattern 0
 expect chain_pos 0
-shot ch_play.png
 wait 2800
 expect pattern 1
 expect chain_pos 1
+shot ch_play.png
 wait 2800
 expect pattern 1
 wait 2800
@@ -37,15 +39,72 @@ expect chain_pos 2
 wait 2800
 expect pattern 0
 expect chain_pos 0
+# from place 3, asked while playing: next round
+tapkey w2
+wait 100
+expect chain_pos 0
+tapkey w2
+wait 100
+shot ch_goto.png
+wait 2700
+expect chain_pos 2
+expect pattern 2
 tap PLAY
 wait 300
+# PLAY starts from there now
+tap PLAY
+wait 500
+expect chain_pos 2
+expect pattern 2
+tap PLAY
+wait 200
+# a place's pattern and rounds; an empty place; one taken out
+turn K2 1 10
+turn K3 3 10
+wait 100
+shot ch_edit.png
+tapkey w9
+wait 100
+expect chain_n 4
+expect chain_sel 3
 press SEL
-tap REC
+tapkey w0
 release SEL
+wait 100
 expect chain_n 3
-tap REC
 press SEL
+tap REC
+wait 50
+expect chain_n 3
 tap REC
 release SEL
 wait 100
 expect chain_n 0
+tap HOME
+wait 200
+expect page 0
+shot ch_home.png
+# the pads' REC on and playing: a pad recorded, then the chain written over it: no pad erased, none written
+tap REC
+tap PLAY
+wait 300
+key b4 down
+wait 300
+key b4 up
+wait 200
+expect pat_pev 1
+tap HOME
+tap HOME
+wait 100
+tap REC
+wait 2200
+key b4 down
+wait 400
+key b4 up
+key b5 down
+wait 200
+key b5 up
+wait 100
+expect chain_n 2
+expect pat_pev 1
+tap PLAY

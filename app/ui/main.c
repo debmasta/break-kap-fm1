@@ -54,8 +54,10 @@ static void knob_turn(int k, int32_t d)
     if (ui.page == PG_SONG) {            /* SONGS: K1 the song shown */
         if (k == EN_K1)
             song_turn(d);
-        else if (k == EN_K2)
-            chain_switch(d);
+        return;
+    }
+    if (ui.page == PG_CHAIN) {
+        chain_turn((uint32_t)(k - EN_K1), d);
         return;
     }
     if (ui.page == PG_GLOBAL) {
@@ -265,6 +267,14 @@ static void input(void)
                 song_key(i, now);
             continue;
         }
+        if (ui.page == PG_CHAIN) {       /* CHAIN: a white key a place */
+            if (kdn >> WK[i] & 1u) {
+                chain_place(i, btn >> B_SEL & 1u);
+                if (btn & 1u << B_SEL)
+                    ui.tap_combo = 1u;
+            }
+            continue;
+        }
         if (ui.page == PG_SEQ) {         /* the SEQ page: a break step to edit, or a drum lane's steps */
             if (kdn >> WK[i] & 1u)
                 seq_key(i);
@@ -291,20 +301,22 @@ static void input(void)
                 }
     }
     for (i = 0; i < 11u; i++) {          /* black keys: the pads, held; the last one pressed has the screen (ARP: its own) */
-        if (kdn >> BK[i] & 1u && ui.page != PG_ARP && btn & 1u << B_SEL && ui.rec) {
+        if (kdn >> BK[i] & 1u && ui.page == PG_CHAIN && song_crec) {
+            chain_key(i, now);           /* (REC on CHAIN: its pattern written) */
+            chain_held |= (uint16_t)(1u << i);   /* (no pad: not played, not recorded, until let go) */
+        } else if (kdn >> BK[i] & 1u && ui.page != PG_ARP && btn & 1u << B_SEL && ui.rec) {
             ui.erase |= (uint16_t)(1u << i);   /* SEL + a black key with REC: its pad erased where it is held */
             ui.tap_combo = 1u;           /* (not a tap) */
             app_say("ERASE", PAD_TITLE[i]);
-        } else if (kdn >> BK[i] & 1u && ui.page == PG_SONG && song_crec) {
-            chain_key(i, now);           /* (REC on SONGS: the chain written) */
-            ui.erase |= (uint16_t)(1u << i);   /* (its release plays nothing either) */
         } else if (kdn >> BK[i] & 1u && ui.page != PG_ARP) {
             brk_pad((int)i, 1);
             ui.pad_focus = (int8_t)i;
             ui.pad_since = now;
         }
         if (kup >> BK[i] & 1u) {
-            if (ui.erase >> i & 1u)
+            if (chain_held >> i & 1u)
+                chain_held &= (uint16_t)~(1u << i);
+            else if (ui.erase >> i & 1u)
                 ui.erase &= (uint16_t)~(1u << i);
             else
                 brk_pad((int)i, 0);
@@ -313,7 +325,7 @@ static void input(void)
     if (ui.pad_focus >= 0 && !(keys >> BK[ui.pad_focus] & 1u)) {   /* let go: another pad still held, or none */
         ui.pad_focus = -1;
         for (i = 0; i < 11u; i++)
-            if (keys >> BK[i] & 1u && ui.page != PG_ARP && !(ui.erase >> i & 1u))
+            if (keys >> BK[i] & 1u && ui.page != PG_ARP && !((ui.erase | chain_held) >> i & 1u))
                 ui.pad_focus = (int8_t)i;
     }
     if (bdn & 1u << B_PLAY) {
@@ -323,8 +335,11 @@ static void input(void)
             transport(st.playing, 1);
             app_say("RESET", "");
             ui.home_combo = 1u;          /* (not HOME's next part) */
-        } else
+        } else {
+            if (!st.playing)
+                chain_start();           /* (its first pattern there before the first step) */
             transport(!st.playing, 0);
+        }
         muted = 0u;
     }
     if (bdn & 1u << B_HOME && btn & 1u << B_SEL) {   /* SEL + HOME: SONGS (BREAK KAP FM-1) */
@@ -337,8 +352,8 @@ static void input(void)
             song_sel = (uint8_t)(set.song - 1u);
         ui.redraw |= RG_FOOT | RG_BLOCKS;
         page_say();
-    } else if (bdn & 1u << B_HOME) {     /* HOME: PERFORM; again (let go alone), GENERATOR, and back */
-        if (ui.page == PG_HOME || ui.page == PG_GEN) {
+    } else if (bdn & 1u << B_HOME) {     /* HOME: PERFORM; again (let go alone), GENERATOR, CHAIN, and back */
+        if (ui.page == PG_HOME || ui.page == PG_GEN || ui.page == PG_CHAIN) {
             ui.home_hold = 1u;
             ui.home_combo = 0u;
         } else {
@@ -349,8 +364,10 @@ static void input(void)
     }
     if (ui.home_hold && !(btn & 1u << B_HOME)) {
         ui.home_hold = 0u;
-        if (!ui.home_combo && (ui.page == PG_HOME || ui.page == PG_GEN)) {
-            ui.page = ui.page == PG_HOME ? PG_GEN : PG_HOME;
+        if (!ui.home_combo && (ui.page == PG_HOME || ui.page == PG_GEN || ui.page == PG_CHAIN)) {
+            if (ui.page == PG_GEN)
+                slices_let_go(keys);
+            ui.page = ui.page == PG_HOME ? PG_GEN : ui.page == PG_GEN ? PG_CHAIN : PG_HOME;
             ui.redraw |= RG_FOOT | RG_BLOCKS;
             page_say();
         }
@@ -390,14 +407,13 @@ static void input(void)
         ui.redraw |= RG_FOOT | RG_BLOCKS;
         page_say();
     }
-    if (bdn & 1u << B_REC && btn & 1u << B_SEL && ui.page == PG_SONG) {   /* (on SONGS: the chain writing, the
-                                                                            * chain; else the song shown) */
-        if (song_crec)
-            chain_clear();
+    if (bdn & 1u << B_REC && btn & 1u << B_SEL && (ui.page == PG_SONG || ui.page == PG_CHAIN)) {
+        if (ui.page == PG_CHAIN)         /* (on CHAIN: the chain; on SONGS: the song shown) */
+            chain_clear_key(now);
         else
             song_clear_key(now);
         ui.tap_combo = 1u;
-    } else if (bdn & 1u << B_REC && ui.page == PG_SONG) {   /* REC on SONGS: the chain written by the black keys */
+    } else if (bdn & 1u << B_REC && ui.page == PG_CHAIN) {   /* REC on CHAIN: written by the black keys */
         song_crec ^= 1u;
         app_say("CHAIN REC", song_crec ? "ON" : "OFF");
         ui.redraw |= RG_BLOCKS;
@@ -637,14 +653,14 @@ static void leds(void)
     if (st.playing)
         b |= 1u << B_PLAY;
     static const uint8_t PAGE_BTN[NPAGES] = {B_HOME, B_HOME, B_FX, B_GLO, B_EDIT, B_LFO, B_SEQ, B_EDIT, B_ENV, B_ARP,
-                                              B_HOME};
+                                              B_HOME, B_HOME};
     b |= 1u << PAGE_BTN[ui.page];
-    if (ui.rec)
+    if (ui.page == PG_CHAIN ? song_crec : ui.rec)
         b |= 1u << B_REC;
     if (set_dirty)
         b |= 1u << B_SAVE;
     if (!slices_page()) {                /* a lane's page: its steps lit, the step playing flipped */
-        uint32_t m = ui.page == PG_SONG ? songs_lit() : keys_lit(&st);
+        uint32_t m = ui.page == PG_SONG ? songs_lit() : ui.page == PG_CHAIN ? chain_lit() : keys_lit(&st);
         for (i = 0; i < 16u; i++)
             if (m >> i & 1u)
                 k |= 1u << WK[i];
@@ -668,8 +684,20 @@ static void knob_value(int i, char *t)  /* the page's knob i (0..3), as shown un
     if (ui.page == PG_SONG) {            /* SONGS: K1 the song shown */
         if (i == 0)
             int_text((int32_t)song_sel + 1, t);
-        else if (i == 1)
+        return;
+    }
+    if (ui.page == PG_CHAIN) {
+        uint32_t e = chain_sel;
+        if (i == 0)
+            int_text((int32_t)e + 1, t);
+        else if (i == 3)
             text_cat(t, set.chain_on ? "ON" : "OFF");
+        else if (e >= set.chain_n)
+            text_cat(t, "-");
+        else {
+            text_cat(t, i == 1 ? "P" : "X");
+            int_text((int32_t)(i == 1 ? CH_PAT(e) + 1u : CH_ROUNDS(e)), t + 1);
+        }
         return;
     }
     if (ui.page == PG_TAP) {
@@ -743,7 +771,7 @@ static int32_t tab(int32_t x, const char *s, int on)
 }
 /* the pages' buttons as printed, GLOBAL's parts, SEQ's lanes: for the tabs and the header (page_say) */
 static const char *const BTN[NPAGES] = {"HOME", "HOME", "FX", "GLO", "EDIT", "LFO", "SEQ", "EDIT", "ENV", "ARP",
-                                        "SEL+HOME"};
+                                        "SEL+HOME", "HOME"};
 static const char *const GPART[GPARTS] = {"MIDI", "PITCH", "BT AUDIO", "CHANNEL"};
 static const char *const SEQL[NSEQL] = {"1-16", "17-32", "KICK", "SNARE", "HAT", "CLAP"};
 static void draw_tabs(void)
@@ -754,9 +782,10 @@ static void draw_tabs(void)
     part[0] = 0;
     cv_begin(240, 14, C_BLACK);
     x = cv_text(4, 1, &FONT_T, BTN[ui.page % NPAGES], C_WHITE) + 6;
-    if (ui.page == PG_HOME || ui.page == PG_GEN) {   /* HOME: PERFORM, GENERATOR */
+    if (ui.page == PG_HOME || ui.page == PG_GEN || ui.page == PG_CHAIN) {   /* HOME: PERFORM, GENERATOR, CHAIN */
         x = tab(x, "PERFORM", ui.page == PG_HOME);
-        tab(x, "GENERATOR", ui.page == PG_GEN);
+        x = tab(x, "GENERATOR", ui.page == PG_GEN);
+        tab(x, "CHAIN", ui.page == PG_CHAIN);
     }
     else if (ui.page == PG_TAP)
         tab(x, "TAP TEMPO", 1);
@@ -820,6 +849,7 @@ static void page_say(void)
     case PG_SEQ: text_cat(t, SEQL[ui.seq_lane % NSEQL]); break;
     case PG_TAP: text_cat(t, "TAP TEMPO"); break;
     case PG_SONG: text_cat(t, "SONGS"); break;
+    case PG_CHAIN: text_cat(t, "CHAIN"); break;
     case PG_ARP:
         text_cat(t, "PAD ");
         int_text((int32_t)pfx_sel + 1, t + 4);
@@ -868,6 +898,10 @@ static void draw_help(void)
                 b = "CLEAR LANE";
             if (i == 2u && ui.page == PG_SONG)
                 b = "CLEAR SONG";
+            if (ui.page == PG_CHAIN && (i == 2u || i == 7u)) {
+                a = i == 2u ? "+ REC" : "+ WHITE KEY";
+                b = i == 2u ? "CLEAR CHAIN" : "TAKE IT OUT";
+            }
             if (ui.page == PG_ARP && i == 7u) {
                 a = "+ BLACK KEY";
                 b = "HOLD ITS EFFECT";
@@ -896,7 +930,8 @@ static const char *foot_knob(uint32_t i, char *t)
                                               {"", "", "", ""},
                                               {"TEMPO", "FINE", "HALF / X2", "CLICK"},
                                               {"P1", "P2", "P3", "MIX"},
-                                              {"SONG", "CHAIN", "", ""}};
+                                              {"SONG", "", "", ""},
+                                              {"PLACE", "PATTERN", "LOOPS", "CHAIN"}};
     static const char *const KN_PITCH[4] = {"PITCH", "GRAIN", "SNAP", "RESET ALL"};
     static const char *const KN_GROOVE[4] = {"SWING", "DRUMS", "", ""};
     static const char *const KN_BTA[4] = {"BT AUDIO", "DEVICE", "SCAN", "CONNECT"};
@@ -1091,6 +1126,7 @@ void app_frame(void)
         if (ui.page != PG_ARP)           /* (on ARP the black keys are its effects: written as those) */
             for (i = 0; i < BRK_NPADS; i++)
                 held |= (ui.keys >> BK[i] & 1u) << i;
+        held &= ~(uint32_t)chain_held;   /* (CHAIN: the keys writing it) */
         held |= (uint32_t)(pfx_held | pfx_latched) << PEV_ARP;
         if (ui.erase)
             rec_pads(0u, ui.erase);      /* (the pads an older firmware wrote by steps, erased too) */
@@ -1112,8 +1148,8 @@ void app_frame(void)
             return;
         }
     }
-    if ((ui.page == PG_TAP || ui.page == PG_SONG) != (ui.drawn_page == PG_TAP || ui.drawn_page == PG_SONG) ||
-        (ui.page != ui.drawn_page && ui.page == PG_SONG)) {   /* into or out of TAP or SONGS: the whole screen again */
+    if (ui.page != ui.drawn_page && (full_page(ui.page) || full_page(ui.drawn_page))) {   /* into or out of a page
+                                                                          * without the waveform: the whole screen */
         lcd_fill(0, 44, 240, 148, C_BLACK);
         ui.redraw = RG_ALL;
     }
@@ -1139,7 +1175,7 @@ void app_frame(void)
     brk_status(&st);
     b = brk_get_break();
     chain_tick(&st);                     /* (the CHAIN, song.c: its next pattern asked) */
-    if (ui.page != PG_SONG)
+    if (ui.page != PG_CHAIN)
         song_crec = 0u;
     if (song_next >= 0 && (!st.playing || (st.step >= 0 && (uint32_t)st.step + 1u >= pat_len()))) {
         int32_t sn = song_next;          /* a song asked while playing: in for the loop's next round */
@@ -1262,7 +1298,7 @@ void app_frame(void)
     }
     if (!ui.redraw)
         return;
-    if (ui.redraw & RG_WAVE && ui.page != PG_TAP && ui.page != PG_SONG)
+    if (ui.redraw & RG_WAVE && !full_page(ui.page))
         draw_wave(&st, b);
     if (ui.redraw & RG_FX) {
         if (ui.shown >= 100)
@@ -1280,6 +1316,9 @@ void app_frame(void)
             ui.panel_drawn = now;
         } else if (ui.page == PG_SONG) {
             draw_songs();
+            ui.panel_drawn = now;
+        } else if (ui.page == PG_CHAIN) {
+            draw_chain_page(&st);
             ui.panel_drawn = now;
         } else if (ui.page == PG_SEQ)
             draw_seq(&st);
@@ -1623,8 +1662,8 @@ int app_expect(const char *what, int *got)
                                     "mb_solo", "mb_thr_low", "mb_slot2_thr_low", "pfx_type", "pfx_voices",
                                     "pfx_busy", "pads", "midi_ch", "midi_out", "fx1_mix", "fx1_type", "gate",
                                     "step", "pat_next", "key", "key_n", "klen0", "n_user", "n_breaks", "tempo_x10",
-                                    "song", "song_has", "chain_n", "chain_pos"};
-    int v[44];
+                                    "song", "song_has", "chain_n", "chain_pos", "chain_sel", "chain_on", "pat_pev"};
+    int v[47];
     uint32_t i;
     brk_status_t st;
     v[0] = ui.page;
@@ -1676,7 +1715,10 @@ int app_expect(const char *what, int *got)
     v[41] = song_has;
     v[42] = set.chain_n;
     v[43] = chain_pos;
-    for (i = 0; i < 44u; i++)
+    v[44] = chain_sel;
+    v[45] = set.chain_on;
+    v[46] = pevs.n[set.pattern % NPAT];  /* what REC held in it: pads, ARP keys */
+    for (i = 0; i < 47u; i++)
         if (!strcmp(what, W[i])) {
             *got = v[i];
             return 1;

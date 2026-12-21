@@ -656,6 +656,7 @@ break alone: sweep it down and the drums stay full on top. The FLT pad throws it
 | LFO (mixer) | Break level | Kick level | Snare and hat level | FX (the chain, dry to wet) |
 | LFO again (groove) | Swing | Drums: through the chain or around it | | |
 | HOME again (generator) | Complexity | Anchor | Roll | Fill |
+| HOME again (chain) | Place | Pattern | Loops | Chain on / off |
 | FX (the chain) | the focused slot's effect: its three settings (FX again: its MORE and MOD parts; an MB COMP its six, see §6) | | | Its mix |
 | SEQ (patterns) | Slice | Pitch | Hits | Reverse |
 | SEQ, a drum lane | Fill | Rotate | Clear / 4x4 | Copy |
@@ -705,14 +706,26 @@ Bluetooth, the click, the pitch's mode and snap) stays as it is.
 | SAVE | Keeps the moment in the song shown. A song other than the one loaded: SAVE again to replace it |
 | SEL + REC, twice | Clears the song shown |
 
-**The chain.** Each song has a chain of patterns that plays them in order. On SONGS, **REC** writes it: a black key
-1–11 adds that pattern; the same key again at once gives it one more round (up to 16); **SEL + REC** (REC on) clears
-it. **K2** turns it on: PLAY starts on its first pattern and it runs through, looping back to the start, each pattern
-coming in at the loop's end. SEL + PRESETS still forces a pattern; the chain goes on from that pattern's place. The
-chain is kept with the song (and by SAVE).
-
 The song loaded is drawn lit, the one shown outlined. SAVE elsewhere still keeps the moment for power-on; a song
 saved is kept at once.
+
+### The chain
+
+**HOME, three times** (PERFORM, GENERATOR, **CHAIN**): the patterns in the order they play, up to 32 places, each a
+pattern and how many loops it stays. The chain belongs to the song, and SAVE keeps it too.
+
+| On CHAIN | Does |
+|---|---|
+| White key | Shows that place (its first empty one: adds the pattern playing); **the same key again plays from there** (playing: at the loop's end), and turns the chain on |
+| SEL + white key | Takes that place out; the ones after it close up |
+| K1 PLACE · K2 PATTERN · K3 LOOPS | The place shown, its pattern (P1–P16), its loops (1–16) |
+| K4 CHAIN | On or off |
+| REC, then a black key | Adds pattern 1–11 at the end; the same key again at once: one more loop |
+| SEL + REC, twice | Clears the chain (with REC on: at once) |
+
+On, PLAY starts it (from the place marked >) and it runs, looping. The place playing fills as its loops go; under the
+places, the whole chain's loops and its length in minutes. The white keys are places 1–16, or 17–32 when the place
+shown is one of those. SEL + PRESETS still forces a pattern; the chain goes on from that pattern's place.
 
 ## 13. Troubleshooting
 
