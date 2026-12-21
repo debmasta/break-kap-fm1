@@ -691,6 +691,23 @@ mixer, the GLOBAL settings and all 16 patterns; SAVE is lit when something chang
 one saved: new settings start at their defaults. (Version 0.32 changed the layout: what 0.31 and older saved starts
 over at the defaults once; Bluetooth pairings stay.) GLOBAL's RESET ALL clears it all on purpose (§7).
 
+### Songs
+
+**SEL + HOME** opens SONGS: fifteen songs on the white keys 1–15 (lit: a song is there). A song keeps the whole
+moment: the break (found again by its name), the tempo, pitch and swing, the FX chain, the keys, pads and ARP keys,
+the drums and the mixer, and all 16 patterns with what REC played and each one's ARP effects. GLOBAL (MIDI,
+Bluetooth, the click, the pitch's mode and snap) stays as it is.
+
+| On SONGS | Does |
+|---|---|
+| White key 1–15 | Shows that song (its break and tempo); **the same key again loads it**. Playing, it comes in at the loop's end, like a pattern |
+| K1 | Shows the next or previous song |
+| SAVE | Keeps the moment in the song shown. A song other than the one loaded: SAVE again to replace it |
+| SEL + REC, twice | Clears the song shown |
+
+The song loaded is drawn lit, the one shown outlined. SAVE elsewhere still keeps the moment for power-on; a song
+saved is kept at once.
+
 ## 13. Troubleshooting
 
 - **No sound:** turn MASTER up; press PLAY.

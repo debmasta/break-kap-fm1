@@ -1,0 +1,68 @@
+# BREAK KAP FM-1: SONGS (SEL + HOME). A white key shows a song, again loads it (playing: at the loop's end); SAVE keeps
+# the moment in the song shown (another's: SAVE again); SEL + REC twice clears it. GLOBAL stays as it is
+#   app/build/host/choppah_host tests/scenarios/songs.txt app/build/scenarios
+wait 2600
+press SEL
+tap HOME
+release SEL
+wait 200
+expect page 10
+expect song_has 0
+shot sg_empty.png
+tapkey w0
+tap SAVE
+wait 300
+expect song 1
+expect song_has 1
+turn SELECT 10 10
+wait 100
+tapkey w1
+tap SAVE
+wait 300
+expect song 2
+expect song_has 3
+expect tempo_x10 1800
+shot sg_two.png
+tapkey w0
+wait 100
+tapkey w0
+wait 300
+expect song 1
+expect tempo_x10 1700
+tapkey w1
+tap SAVE
+wait 200
+expect song 1
+shot sg_again.png
+press SEL
+tap REC
+tap REC
+release SEL
+wait 200
+expect song_has 1
+expect song 1
+turn SELECT -20 10
+tapkey w2
+tap SAVE
+wait 300
+expect song_has 5
+tap PLAY
+wait 500
+tapkey w0
+wait 50
+tapkey w0
+wait 100
+expect song 3
+shot sg_next.png
+wait 3500
+expect song 1
+expect tempo_x10 1700
+tap PLAY
+reboot
+wait 2600
+press SEL
+tap HOME
+release SEL
+wait 200
+expect song_has 5
+shot sg_reboot.png

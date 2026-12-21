@@ -95,6 +95,8 @@ typedef struct {
     /* (appended 21 Dec 2026, BREAK KAP FM-1: the SNARE a sample cut from a break, snare_data.h: 1 .. SN_COUNT; 0 the
      * synthesised snare) */
     uint8_t snsamp;
+    /* (appended 21 Dec 2026, BREAK KAP FM-1: the SONG last loaded or saved, 1 .. SONGS; 0 none: ui/song.c) */
+    uint8_t song;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -722,6 +724,19 @@ static const brk_break_t *break_load(uint32_t i)
     return b;
 }
 
+static void song_scan(void);             /* (ui/song.c) */
+/* a save of sz bytes loaded into the front of set (settings_defaults' before it): what came after it, as it was */
+static void settings_grown(int sz)
+{
+    if (sz <= (int)offsetof(settings_t, arp_pl)) {   /* (a save from before 21 Dec 2026: the ARP page's three filters,
+                                                      * crunch and drive become PlayLoop FM's) */
+        arp_defaults(5u);
+        set.arp_pl = 1u;
+    }
+    if (sz <= (int)offsetof(settings_t, snsamp))     /* (a save from before: the Amen's snare) */
+        snare_sample(1u);
+}
+
 void app_init(void)
 {
     brk_init();
@@ -732,18 +747,14 @@ void app_init(void)
     perc_init();
     brk_fx_pad_buffer(pfx_mem);
     breaks_count();                      /* the custom break, the bank's (breaks/breaks.txt) */
+    song_scan();                         /* (BREAK KAP FM-1: the songs there, ui/song.c) */
     settings_defaults();                 /* (what a shorter, older save doesn't reach keeps these) */
     {
         int sz = plat_store_size(OBJ_SETTINGS);
         if (sz < (int)SET_SIZE_MIN || sz > (int)sizeof set || plat_store_load(OBJ_SETTINGS, &set, (uint32_t)sz) != sz)
             set.magic = 0u;
-        else if (sz <= (int)offsetof(settings_t, arp_pl)) {   /* (a save from before 21 Dec 2026: the ARP page's
-                                                               * three filters, crunch and drive become PlayLoop FM's) */
-            arp_defaults(5u);
-            set.arp_pl = 1u;
-        }
-        if (set.magic && sz <= (int)offsetof(settings_t, snsamp))   /* (a save from before: the Amen's snare) */
-            snare_sample(1u);
+        else
+            settings_grown(sz);
     }
     if (set.magic != SET_MAGIC || set.tempo_x10 < 400u || set.tempo_x10 > 3000u || set.swing < 50u ||
         set.swing > 75u) {
@@ -1124,6 +1135,7 @@ void app_panic(void)
 #include "ui/kick.c"
 #include "ui/perc.c"
 #include "ui/mixer.c"
+#include "ui/song.c"
 #include "ui/screen.c"
 #include "ui/demo.c"
 #include "ui/main.c"
