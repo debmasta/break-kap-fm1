@@ -394,6 +394,43 @@ static void pev_defaults(void)
     for (i = 0; i < NPAT; i++)
         pevs.n[i] = 0u;
 }
+/* each pattern's ARP effects (BREAK KAP FM-1, 21 Dec 2026): the eleven keys' effects and settings as they were when the
+ * pattern was left (or saved); a pattern picked brings its own back. One never left keeps what plays. SAVE keeps them
+ * (OBJ_PSN); the MORE and MOD pages (pfxx) stay the page's own */
+#define PSN_MAGIC 0x314E5350u            /* "PSN1" */
+static struct {
+    uint32_t magic;
+    uint8_t has[NPAT];
+    brk_fxslot_t s[NPAT][NPFX];
+} psn PLAT_POOL;
+_Static_assert(sizeof psn <= 3840u, "a store object holds 3840 bytes");
+static void psn_take(uint32_t p)         /* the ARP keys as they are now: pattern p's */
+{
+    uint32_t k;
+    p %= NPAT;
+    for (k = 0; k < NPFX; k++)
+        psn.s[p][k] = set.pfx[k];
+    psn.has[p] = 1u;
+}
+static void psn_apply(uint32_t p)        /* pattern p's ARP keys back (if it has its own); a new effect: its pages anew */
+{
+    uint32_t k;
+    p %= NPAT;
+    if (!psn.has[p])
+        return;
+    for (k = 0; k < NPFX; k++) {
+        if (psn.s[p][k].type != set.pfx[k].type)
+            brk_fxx_defaults(&set.pfxx[k], psn.s[p][k].type);
+        set.pfx[k] = psn.s[p][k];
+    }
+}
+static void psn_defaults(void)
+{
+    uint32_t p;
+    psn.magic = PSN_MAGIC;
+    for (p = 0; p < NPAT; p++)
+        psn.has[p] = 0u;
+}
 static volatile uint16_t lane_now[NLANES];   /* the pattern playing's lanes, for the render */
 static int8_t pat_next = -1;             /* a pattern picked while playing: it starts at the loop's end */
 
@@ -688,6 +725,8 @@ void app_init(void)
         pat_defaults();
     if (plat_store_load(OBJ_PEV, &pevs, sizeof pevs) != (int)sizeof pevs || pevs.magic != PEV_MAGIC)
         pev_defaults();
+    if (plat_store_load(OBJ_PSN, &psn, sizeof psn) != (int)sizeof psn || psn.magic != PSN_MAGIC)
+        psn_defaults();
     if (plat_store_load(OBJ_KMEM, &kmems, sizeof kmems) == (int)sizeof kmems && kmems.magic == KMEM_MAGIC1) {
         uint32_t n;                      /* (BKM1: KICK 12-20 were the eleven again; now their own) */
         for (n = KICK_PRESETS_ON; n < KICK_MEMS; n++)

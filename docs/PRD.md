@@ -86,7 +86,7 @@ The panel works in two layers. **Keys** are always the instrument; **buttons** p
 | **SAVE** | Save pattern and kit; hold = save as / revert |
 | **SELECT enc** | Scroll / value; with HOME held, tempo |
 | **ALGORITHM enc** | Break select (1–8 slots + built-ins) |
-| **PRESETS enc** | Pattern select (queued to the next bar) |
+| **PRESETS enc** | Pattern select (queued to the next bar); each pattern keeps the ARP page's effects as they were when it was left and brings them back (BREAK KAP FM-1, 21 Dec 2026: `psn`, OBJ_PSN at 0xD4000, saved by SAVE); **SEL + SEQ** copies the pattern playing (steps, lanes, kick, what REC played, its ARP effects) into the next one and goes there (SEL + SAVE undoes it) |
 | **K1–K4** | Parameters of the current page (labels on screen) |
 | **MASTER** | Volume |
 

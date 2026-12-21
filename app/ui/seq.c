@@ -8,7 +8,7 @@ static const char *const LANE_NAME[NLANES] = {"KICK", "SNARE", "HAT", "CLAP"};
 #define NDRUMV 3u                        /* the drums' own voices: SNARE, HAT, CLAP (LOAF BREAKER's) */
 static perc_voice_t *pv_of(uint32_t v) { return v % NDRUMV < 2u ? &set.perc.v[v % NDRUMV] : &set.clap; }
 static void seq_value(int i, char *t);
-enum { UNDO_RANDOM = 1, UNDO_CLEAR, UNDO_LANE };   /* (UNDO_LANE + the knob) */
+enum { UNDO_RANDOM = 1, UNDO_CLEAR, UNDO_COPY, UNDO_LANE };   /* (UNDO_LANE + the knob) */
 static void undo_mark(uint32_t what);
 static uint32_t n_slices(void)
 {
@@ -30,19 +30,29 @@ static uint32_t undo_pev[BRK_PEV_N] PLAT_POOL;   /* (and its pads as REC played 
 static uint8_t undo_pev_n;
 static uint8_t undo_idx = 0xFFu, undo_what;
 static uint32_t undo_t;
-static void undo_mark(uint32_t what)     /* what: which change (UNDO_*), a burst of the same one is one */
+static brk_fxslot_t undo_psn[NPFX] PLAT_POOL;   /* (and its ARP keys, BREAK KAP FM-1) */
+static uint8_t undo_psn_has;
+static void undo_mark_at(uint32_t p, uint32_t what)   /* pattern p, before what (UNDO_*); a burst of the same one is one */
 {
     uint32_t now = plat_ms();
-    if (undo_idx != set.pattern % NPAT || what != undo_what || now - undo_t > 1500u) {
+    p %= NPAT;
+    if (undo_idx != p || what != undo_what || now - undo_t > 1500u) {
+        uint32_t k;
         undo_what = (uint8_t)what;
-        uint32_t k, p = set.pattern % NPAT;
-        undo_pat = *pat_now();
+        undo_pat = pats.p[p];
+        for (k = 0; k < NPFX; k++)
+            undo_psn[k] = psn.s[p][k];
+        undo_psn_has = psn.has[p];
         undo_pev_n = pevs.n[p];
         for (k = 0; k < BRK_PEV_N; k++)
             undo_pev[k] = pevs.iv[p][k];
         undo_idx = (uint8_t)p;
     }
     undo_t = now;
+}
+static void undo_mark(uint32_t what)     /* what: which change (UNDO_*), on the pattern playing */
+{
+    undo_mark_at(set.pattern, what);
 }
 static void undo_swap(void)
 {
@@ -65,10 +75,24 @@ static void undo_swap(void)
             pevs.iv[undo_idx][k] = undo_pev[k];
             undo_pev[k] = w;
         }
+        for (k = 0; undo_what == UNDO_COPY && k < NPFX; k++) {   /* (a copy: the next one's ARP keys too; the
+                                                                     * others leave the keys as they are now) */
+            brk_fxslot_t s = psn.s[undo_idx][k];
+            psn.s[undo_idx][k] = undo_psn[k];
+            undo_psn[k] = s;
+        }
+        if (undo_what == UNDO_COPY) {
+            m = psn.has[undo_idx];
+            psn.has[undo_idx] = undo_psn_has;
+            undo_psn_has = m;
+        }
     }
     undo_t = 0u;                         /* (the next change takes a fresh copy) */
-    if (undo_idx == set.pattern % NPAT)
+    if (undo_idx == set.pattern % NPAT) {
+        if (undo_what == UNDO_COPY)
+            psn_apply(set.pattern);
         pat_apply();
+    }
     set_dirty = 1u;
     int_text((int32_t)undo_idx + 1, n + 1);
     app_say("UNDO", n);
@@ -447,12 +471,34 @@ static void pattern_go(int32_t want)      /* pattern want (playing: at the loop'
     if (playing_now())
         pat_next = (int8_t)want;
     else {
+        psn_take(set.pattern);           /* (the one left keeps its ARP keys; the new one's back) */
         set.pattern = (uint8_t)want;
+        psn_apply(set.pattern);
         pat_apply();
         set_dirty = 1u;
     }
     say_int(playing_now() ? "NEXT PATTERN" : "PATTERN", want + 1, "");
     ui.redraw |= RG_HEAD | RG_BLOCKS | RG_FOOT;
+}
+/* SEL + SEQ (BREAK KAP FM-1, 21 Dec 2026): the pattern playing (its steps, lanes, kick, what REC played, its ARP keys) into
+ * the next one, which comes in as PRESETS brings it (playing: at the loop's end); SEL + SAVE puts the next one back */
+static void pattern_copy(void)
+{
+    uint32_t src = set.pattern % NPAT, dst = (src + 1u) % NPAT, k;
+    char n[8] = "TO P";
+    undo_mark_at(dst, UNDO_COPY);
+    pats.p[dst] = pats.p[src];
+    pevs.n[dst] = pevs.n[src];
+    for (k = 0; k < BRK_PEV_N; k++)
+        pevs.iv[dst][k] = pevs.iv[src][k];
+    set.pat_kick[dst] = set.pat_kick[src];
+    psn_take(src);
+    psn_take(dst);
+    set_dirty = 1u;
+    int_text((int32_t)dst + 1, n + 4);
+    app_say("COPY", n);
+    pattern_go((int32_t)dst);
+    app_say("COPY", n);        /* (over pattern_go's NEXT PATTERN) */
 }
 static void pattern_pick(int32_t d)      /* PRESETS: the next or previous pattern */
 {

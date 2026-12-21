@@ -167,6 +167,8 @@ static void reset_all(void)
     (void)plat_store_save(OBJ_KMEM, &kmems, sizeof kmems);
     pev_defaults();
     (void)plat_store_save(OBJ_PEV, &pevs, sizeof pevs);
+    psn_defaults();
+    (void)plat_store_save(OBJ_PSN, &psn, sizeof psn);
     set_dirty = 0u;
     app_say("ALL CLEARED", "");
     ui.lobo_t = plat_ms() | 1u;          /* the lobotomy screen (app_frame) */
@@ -351,7 +353,10 @@ static void input(void)
             page_say();
         }
     }
-    if (bdn & 1u << B_SEQ) {             /* SEQ: the pattern's steps and lanes; again, the next lane */
+    if (bdn & 1u << B_SEQ && btn & 1u << B_SEL) {   /* SEL + SEQ: the pattern into the next one, and on to it */
+        pattern_copy();
+        ui.tap_combo = 1u;
+    } else if (bdn & 1u << B_SEQ) {      /* SEQ: the pattern's steps and lanes; again, the next lane */
         if (ui.page != PG_SEQ)
             slices_let_go(keys);
         else
@@ -444,10 +449,12 @@ static void input(void)
         undo_swap();
     else if (bdn & 1u << B_SAVE) {
         kmem_keep();                     /* (the kick playing's changes into KICK n, saved with the rest) */
+        psn_take(set.pattern);           /* (the ARP keys as they are: this pattern's) */
         app_say("SAVE", plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0 &&
                         plat_store_save(OBJ_PAT, &pats, sizeof pats) == 0 &&
                         plat_store_save(OBJ_KMEM, &kmems, sizeof kmems) == 0 &&
-                        plat_store_save(OBJ_PEV, &pevs, sizeof pevs) == 0 ? "DONE" : "FAILED");
+                        plat_store_save(OBJ_PEV, &pevs, sizeof pevs) == 0 &&
+                        plat_store_save(OBJ_PSN, &psn, sizeof psn) == 0 ? "DONE" : "FAILED");
         set_dirty = 0u;
     }
     /* OCT- / OCT+: pitch in semitones, repeating faster while held; both: back to 0 */
@@ -1061,8 +1068,10 @@ void app_frame(void)
     brk_status(&st);
     b = brk_get_break();
     if (pat_next >= 0 && (!st.playing || (st.step >= 0 && (uint32_t)st.step + 1u >= pat_len()))) {
+        psn_take(set.pattern);           /* (the one left keeps its ARP keys as they were; the new one's back) */
         set.pattern = (uint8_t)pat_next;  /* the pattern picked: in for the loop's next round (its last step plays) */
         pat_next = -1;
+        psn_apply(set.pattern);
         pat_apply();
         set_dirty = 1u;
         ui.redraw |= RG_BLOCKS | RG_FOOT;

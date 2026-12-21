@@ -1,0 +1,54 @@
+# BREAK KAP FM-1 (21 Dec 2026): each pattern keeps the ARP page's effects as they were when it was left, and a pattern
+# picked brings its own back; SEL + SEQ copies the pattern (and them) into the next one and goes there; SEL + SAVE undoes it
+#   app/build/host/choppah_host tests/scenarios/patsnap.txt app/build/scenarios
+wait 2600
+tap ARP
+wait 150
+expect pfx_sel 0
+expect pfx_type 17
+turn PRESET 1
+wait 100
+expect pfx_type 18
+press SEL
+turn PRESET 1
+release SEL
+wait 200
+expect pattern 1
+expect pfx_type 18
+turn PRESET -1
+wait 100
+expect pfx_type 17
+press SEL
+turn PRESET -1
+release SEL
+wait 200
+expect pattern 0
+expect pfx_type 18
+press SEL
+turn PRESET 1
+release SEL
+wait 200
+expect pattern 1
+expect pfx_type 17
+press SEL
+tap SEQ
+release SEL
+wait 200
+expect pattern 2
+expect pfx_type 17
+expect page 9
+turn PRESET -1
+wait 100
+expect pfx_type 16
+press SEL
+turn PRESET -1
+release SEL
+wait 200
+expect pattern 1
+expect pfx_type 17
+press SEL
+turn PRESET 1
+release SEL
+wait 200
+expect pattern 2
+expect pfx_type 16
