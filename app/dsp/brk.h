@@ -198,6 +198,13 @@ void brk_randomize(void);                /* writes random slices into the patter
  * tempo itself comes from brk_tempo. */
 uint32_t brk_clock_ticks(uint16_t *off, uint32_t max);
 void brk_sync(uint32_t n16, float age);
+/* (BREAK KAP FM-1) the same; age may be negative (that 16th still to come: the loop kept behind the clock), and hard:
+ * a loop more than a 32nd of a step off goes there at once, to the sample, instead of over several beats. 0: the loop's
+ * first step still to come, say it again after the next render */
+int brk_sync_to(uint32_t n16, float age, int hard);
+/* (BREAK KAP FM-1) the loop's other bar, from the step playing (bar 1 <-> 2; the clock counts on): a pattern launched
+ * on a bar starts on its first */
+void brk_other_bar(void);
 /* the steps begun in the last render (called after brk_render, in its context): their sample offsets, and each one's
  * place in the bar (0..15, counted from the reset like the outside clock's, whatever the loop's length). The kick's
  * lane (kick.h) plays from these. */

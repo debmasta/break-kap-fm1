@@ -552,7 +552,15 @@ static void input(void)
         if (!(btn & 1u << B_SEL))
             ui.help = 0u;                /* (a knob closes the card) */
         if (k == EN_SELECT && ext_active()) {
-            app_say("TEMPO", "EXT CLOCK");   /* the outside clock has the tempo */
+            char t[16];                  /* the outside clock has the tempo: the SYNC OFFSET, 1 ms (SEL: 10) */
+            int32_t o = clamp((int32_t)set.sync_ofs + d * (btn & 1u << B_SEL ? 10 : 1), -300, 100);
+            set.sync_ofs = (int16_t)o;
+            set_dirty = 1u;
+            t[0] = 0;
+            int_text(o, t);
+            text_cat(t, " MS");
+            app_say("OFFSET", t);
+            ui.redraw |= RG_BLOCKS;
         } else if (k == EN_SELECT) {     /* tempo: 1 BPM a detent, 0.1 with SEL held */
             set.tempo_x10 = (uint16_t)clamp((int32_t)set.tempo_x10 + d * (btn & 1u << B_SEL ? 1 : 10), 400, 3000);
             changed();
@@ -1184,14 +1192,12 @@ void app_frame(void)
             say_int("SONG", sn + 1, "");
         ui.redraw |= RG_ALL;
     }
-    if (pat_next >= 0 && (!st.playing || (st.step >= 0 && (uint32_t)st.step + 1u >= pat_len()))) {
-        psn_take(set.pattern);           /* (the one left keeps its ARP keys as they were; the new one's back) */
-        set.pattern = (uint8_t)pat_next;  /* the pattern picked: in for the loop's next round (its last step plays) */
-        pat_next = -1;
-        psn_apply(set.pattern);
-        pat_apply();
-        set_dirty = 1u;
-        ui.redraw |= RG_BLOCKS | RG_FOOT;
+    if (pat_next >= 0 && (!st.playing || (st.step >= 0 && (uint32_t)st.step + 1u >= pat_len()) ||
+                          (pat_bar && (st.step & 15) == 15))) {   /* the pattern picked: in for the loop's next round,
+                                          * its last step playing (a program change's: for the next bar, as its first) */
+        if (pat_bar && st.playing && (uint32_t)st.step + 1u < pat_len())
+            brk_other_bar();
+        pat_switch((uint32_t)pat_next);  /* (the one left keeps its ARP keys as they were; the new one's back) */
     }
     if (st.step != ui.last_step || st.slice != ui.last_slice) {   /* the playhead moved */
         ui.last_step = st.step;
@@ -1662,8 +1668,8 @@ int app_expect(const char *what, int *got)
                                     "mb_solo", "mb_thr_low", "mb_slot2_thr_low", "pfx_type", "pfx_voices",
                                     "pfx_busy", "pads", "midi_ch", "midi_out", "fx1_mix", "fx1_type", "gate",
                                     "step", "pat_next", "key", "key_n", "klen0", "n_user", "n_breaks", "tempo_x10",
-                                    "song", "song_has", "chain_n", "chain_pos", "chain_sel", "chain_on", "pat_pev"};
-    int v[47];
+                                    "song", "song_has", "chain_n", "chain_pos", "chain_sel", "chain_on", "pat_pev", "sync_ofs"};
+    int v[48];
     uint32_t i;
     brk_status_t st;
     v[0] = ui.page;
@@ -1717,8 +1723,9 @@ int app_expect(const char *what, int *got)
     v[43] = chain_pos;
     v[44] = chain_sel;
     v[45] = set.chain_on;
+    v[47] = set.sync_ofs;
     v[46] = pevs.n[set.pattern % NPAT];  /* what REC held in it: pads, ARP keys */
-    for (i = 0; i < 47u; i++)
+    for (i = 0; i < 48u; i++)
         if (!strcmp(what, W[i])) {
             *got = v[i];
             return 1;

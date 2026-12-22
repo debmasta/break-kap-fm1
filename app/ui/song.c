@@ -136,6 +136,7 @@ static int song_load(uint32_t i)
             pitch_keep = set.pitch_keep, grain_ms = set.grain_ms, snap = set.snap, bta_on = set.bta_on,
             bta_rsv = set.bta_rsv, click = set.click, midi_ch = set.midi_ch, midi_out = set.midi_out,
             brk_was = set.brk;
+    int16_t sync_ofs = set.sync_ofs;
     uint32_t b, k, brk;
     if (!(song_has >> i & 1u) || !song_check(i) || fs->magic != SET_MAGIC || fs->tempo_x10 < 400u ||
         fs->tempo_x10 > 3000u || fs->swing < 50u || fs->swing > 75u)
@@ -155,6 +156,7 @@ static int song_load(uint32_t i)
     set.bta_on = bta_on;
     set.bta_rsv = bta_rsv;
     set.click = click;
+    set.sync_ofs = sync_ofs;
     set.midi_ch = midi_ch;
     set.midi_out = midi_out;
     if (h->n_pat == sizeof pats && ((const uint32_t *)d)[0] == PAT_MAGIC) {
@@ -689,4 +691,62 @@ static void chain_draw(int32_t y)
     }
     if (e < n)
         cv_text(230, y, &FONT_XS, ">", C_DIM);
+}
+
+/* ---- launched from a sequencer (Ableton's clips): program changes while its clock leads ---- */
+
+static void pat_switch(uint32_t p)       /* the pattern now, whatever plays */
+{
+    psn_take(set.pattern);
+    set.pattern = (uint8_t)p;
+    pat_next = -1;
+    pat_bar = 0u;
+    psn_apply(set.pattern);
+    pat_apply();
+    set_dirty = 1u;
+    ui.redraw |= RG_HEAD | RG_BLOCKS | RG_FOOT;
+}
+/* pattern n on the bar, from its first step: at a bar's start (its first four 16ths: the message a little late, or the
+ * loop ahead by the SYNC OFFSET) at once, else at the next bar. The clips lead: the chain is off. 0: no clock, not
+ * playing (pattern_go's) */
+static int pc_launch(uint32_t n)
+{
+    brk_status_t st;
+    if (!ext_active())
+        return 0;
+    if (set.chain_on) {
+        set.chain_on = 0u;
+        chain_goto = -1;
+        ui.redraw |= RG_BLOCKS | RG_FOOT;
+    }
+    brk_status(&st);
+    if (!ext.run || !playing_now())
+        return 0;
+    say_int("PATTERN", (int32_t)n + 1, "");
+    if (ext.n < 4u && !ext.spp) {        /* just started: from the top with it */
+        pat_switch(n);
+        ext.hard = 3u;
+        brk_play(0);
+        brk_play(1);
+    } else if (st.step >= 0 && (st.step & 15) < 4) {
+        pat_switch(n);
+        if (st.step >= 16)
+            brk_other_bar();
+    } else {
+        pat_next = (int8_t)n;
+        pat_bar = 1u;
+        ui.redraw |= RG_HEAD;
+    }
+    return 1;
+}
+static void pc_song(uint32_t n)          /* song n (playing: at the loop's end) */
+{
+    if (n >= SONGS || !(song_has >> n & 1u))
+        return;
+    if (playing_now()) {
+        song_next = (int8_t)n;
+        say_int("NEXT SONG", (int32_t)n + 1, "");
+    } else if (song_load(n) == 0)
+        say_int("SONG", (int32_t)n + 1, "");
+    ui.redraw |= RG_ALL;
 }

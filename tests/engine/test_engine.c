@@ -892,6 +892,42 @@ static void test_clock(void)
         }
         CHECK(d > -48 && d < 48, "clock in: the loop's steps land on the clock's (%d samples off, was %u)", d, ext0);
     }
+    /* a SYNC OFFSET (BREAK KAP FM-1): the loop 95 ms ahead of the clock, or 40 behind it, from the first beats on */
+    {
+        uint32_t pass;
+        for (pass = 0; pass < 2u; pass++) {
+            float ofs = pass ? 40.0f * BRK_SR / 1000.0f : -95.0f * BRK_SR / 1000.0f;
+            uint32_t beat = sl * 4u, nb = 0, waits = 0;
+            int32_t worst = 0, last_step = -9;
+            brk_status_t st;
+            fresh(1);
+            brk_play(1);
+            for (t = 0; t < beat * 9u; t += 16u) {
+                if (t / beat >= nb) {
+                    if (brk_sync_to(nb * 4u, (float)(t - nb * beat) - ofs, nb < 3u))
+                        nb++;
+                    else
+                        waits++;
+                }
+                brk_render(buf, 16);
+                brk_status(&st);
+                if (st.step != last_step) {
+                    last_step = st.step;
+                    if (t > beat * 2u) {   /* this step against the clock's own, ofs from it */
+                        int32_t want = (int32_t)((float)(t + 8u) - ofs), rel = want % (int32_t)sl;
+                        if (rel > (int32_t)sl / 2)
+                            rel -= (int32_t)sl;
+                        if (((want - rel) / (int32_t)sl) % 16 != st.step)
+                            rel = 99999;
+                        if ((rel < 0 ? -rel : rel) > (worst < 0 ? -worst : worst))
+                            worst = rel;
+                    }
+                }
+            }
+            CHECK(waits && worst > -48 && worst < 48, "clock in, %s: each step where it should be (%d samples off)",
+                  pass ? "40 ms behind" : "95 ms ahead", worst);
+        }
+    }
     /* far off: it jumps to where the clock is */
     {
         brk_status_t st;

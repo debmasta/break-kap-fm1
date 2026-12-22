@@ -101,6 +101,9 @@ typedef struct {
      * nibble) and its rounds - 1 (high); chain_n of them; chain_on: PLAY runs it) */
     uint8_t chain[32];
     uint8_t chain_n, chain_on;
+    /* (appended 22 Dec 2026, BREAK KAP FM-1: the SYNC OFFSET, SELECT while an outside clock leads: the loop this many
+     * ms after the clock, or (< 0) ahead of it: what the sound takes to come in over USB) */
+    int16_t sync_ofs;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -468,6 +471,7 @@ static void psn_defaults(void)
         psn.has[p] = 0u;
 }
 static volatile uint16_t lane_now[NLANES];   /* the pattern playing's lanes, for the render */
+static uint8_t pat_bar;                  /* (pat_next: at the next bar, as its first: a program change on a clock) */
 static int8_t pat_next = -1;             /* a pattern picked while playing: it starts at the loop's end */
 
 static void pat_defaults(void)
@@ -837,9 +841,15 @@ static void midi_k_out(uint32_t i, int32_t d)   /* K1..K4 turned on the panel: C
     cc_out[i] = (uint8_t)(v + 1);
     midi_send3(0xB0u, CC_K1 + i, (uint32_t)v, MO_CC);
 }
-static void midi_pc(uint32_t n)          /* program change in: 0..15 the pattern, 16..31 the break */
+static int pc_launch(uint32_t n);        /* (ui/song.c: following a clock, a pattern on the bar) */
+static void pc_song(uint32_t n);
+static void midi_pc(uint32_t n)          /* program change in: 0..15 the pattern, 16..31 the break, 32..46 the song */
 {
-    if (n < NPAT)
+    if (n >= 32u)
+        pc_song(n - 32u);
+    else if (n < NPAT && pc_launch(n))
+        ;
+    else if (n < NPAT)
         pattern_go((int32_t)n);
     else if (n - 16u < n_breaks && n >= 16u)
         break_ask(n - 16u);
@@ -853,6 +863,7 @@ static void midi_drum(uint32_t lane);
 static volatile uint32_t clkq_due[CLKQ]; /* clock out: when each tick is due (plat_ms); the render writes them */
 static volatile uint32_t clkq_w, clkq_r; /* and the 1 kHz tick sends them */
 static volatile uint32_t sync_n16, sync_ms, sync_c;   /* clock in: the outside 16th begun, when, and a count */
+static volatile uint8_t sync_hard;       /* the first beats after a start, with a SYNC OFFSET: there at once */
 static uint32_t sync_seen;
 static struct {
     uint32_t ring[24], i;                /* the last 24 ticks' times: a beat */
@@ -861,6 +872,7 @@ static struct {
     uint32_t spp;                        /* the song position given (F2), in 16ths: where a continue starts */
     uint8_t run, port;                   /* started (FA / FB, not yet FC); where they come from */
     uint8_t cont;                        /* a continue: 16ths still to place the loop on */
+    uint8_t hard;                        /* beats still to place at once (sync_hard) */
 } ext;
 
 static uint32_t midi_dest(void)
@@ -968,6 +980,9 @@ void app_loop(void)
                         ext.cont--;
                     sync_n16 = ext.n / 6u;
                     sync_ms = t;
+                    sync_hard = set.sync_ofs && ext.hard;
+                    if (ext.hard)
+                        ext.hard--;
                     sync_c++;
                 }
                 ext.n++;
@@ -980,6 +995,7 @@ void app_loop(void)
             if (st == 0xFAu)
                 ext.spp = 0u;
             ext.run = 1u;
+            ext.hard = 3u;
             brk_play(0);
             brk_play(1);
             muted = 0u;
@@ -1023,9 +1039,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t t0 = plat_ms(), done = 0u, total = n;
     if (sync_c != sync_seen) {           /* the outside clock's beat, and how long ago it came */
         float age = (float)(t0 - sync_ms) / MS_PER_SAMPLE;
-        sync_seen = sync_c;
-        if (age < (float)BRK_SR * 0.25f)
-            brk_sync(sync_n16, age);
+        uint32_t c = sync_c;
+        if (age >= (float)BRK_SR * 0.25f ||
+            brk_sync_to(sync_n16, age - (float)set.sync_ofs / MS_PER_SAMPLE, sync_hard))
+            sync_seen = c;
     }
     while (n) {
         uint32_t m = n < APP_BLOCK ? n : APP_BLOCK, i;

@@ -468,6 +468,7 @@ static void seq_turn(int i, int32_t d)
 static void pattern_go(int32_t want)      /* pattern want (playing: at the loop's end); a program change out */
 {
     midi_send3(0xC0u, (uint32_t)want, 0u, MO_PC);
+    pat_bar = 0u;
     if (playing_now())
         pat_next = (int8_t)want;
     else {

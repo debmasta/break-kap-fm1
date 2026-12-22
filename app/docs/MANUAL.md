@@ -462,7 +462,7 @@ time**, CHANNEL: the MIDI channel and what goes out (all below, with the whole [
 
 | Knob | Sets | |
 | --- | --- | --- |
-| K1 CLOCK IN | OFF · FOLLOW | Following, MIDI clock from USB, the TRS jack or Bluetooth sets the tempo (the header says EXT; SELECT and tap tempo wait), START plays from bar 1, CONTINUE from the song position the clock last sent (SONG POSITION), STOP stops, and the loop eases onto the clock's beat every beat |
+| K1 CLOCK IN | OFF · FOLLOW | Following, MIDI clock from USB, the TRS jack or Bluetooth sets the tempo (the header says EXT; tap tempo waits, and SELECT sets the SYNC OFFSET, below), START plays from bar 1, CONTINUE from the song position the clock last sent (SONG POSITION), STOP stops, and the loop eases onto the clock's beat every beat |
 | K2 CLOCK OUT | OFF · ON | While playing, 24 clocks a beat (straight, whatever the swing); PLAY sends START, stopping sends STOP, HOME + PLAY sends START again |
 | K3 BLUETOOTH | ON · OFF | Bluetooth MIDI: the FM-1 shows up as **CHOPPAH XXXX** in a computer's, phone's or tablet's Bluetooth MIDI settings. Off ends the link and stops advertising; at power-on it starts as saved |
 | K4 MIDI TO | USB+BT · USB · BT | Where MIDI goes out: the clock, and the notes, CC and program changes CHANNEL sends |
@@ -557,6 +557,16 @@ the slot holds.
 | --- | --- |
 | 0–15 | Pattern 1–16 (playing: at the loop's end, as PRESETS does) |
 | 16–31 | Break 1–16 (the ones the firmware has) |
+
+**From Ableton's clips** (or any sequencer whose clock BREAK KAP follows): a clip's program change launches a pattern
+on the bar, from its first step, whichever bar of its loop was playing. Sent at a bar's start (a clip launched with 1
+Bar quantization), it changes at once; sent earlier in the bar, at the next one, with its first hit whole. Launching
+one turns the CHAIN off. Live counts programs from 1: Pgm 1–16 the patterns, 17–32 the breaks (at the next bar), 33–47
+the songs 1–15 (at the loop's end). In Live's MIDI settings, the FM-1's output needs Track and Sync on.
+
+**SYNC OFFSET**: while an outside clock leads, **SELECT** moves the loop against it, 1 ms a detent (SEL held: 10), from
+-300 to +100 ms: below 0 it plays ahead, to make up for the time the sound takes to come back over USB. GLOBAL shows
+it; SAVE keeps it (it is GLOBAL's: a song doesn't change it).
 
 **Clock and transport** (with CLOCK IN on FOLLOW): 24 clocks a beat set the tempo; START plays from bar 1, CONTINUE
 from the last SONG POSITION (counted from the top of the song, so bar 5 of a DAW's song is the loop's first step

@@ -1,0 +1,40 @@
+# BREAK KAP FM-1: following a clock (Ableton's): SELECT sets the SYNC OFFSET; a program change launches a pattern on the
+# bar, from its first step (in the loop's second bar too), and turns the chain off; 32 on: the songs
+#   app/build/host/choppah_host tests/scenarios/launch.txt app/build/scenarios
+wait 2600
+tap GLO
+turn K1 1 10
+wait 100
+clock 48 21
+turn SELECT -5 10
+clock 6 21
+expect sync_ofs -5
+press SEL
+turn SELECT -9 10
+release SEL
+clock 6 21
+expect sync_ofs -95
+shot la_offset.png
+# start; a program change with it: that pattern from the top
+midi USB FA 00 00
+clock 1 21
+midi USB C0 02 00
+clock 1 21
+expect pattern 2
+# the middle of bar 1: at bar 2, as its first
+clock 46 21
+midi USB C0 03 00
+clock 2 21
+expect pattern 2
+expect pat_next 3
+clock 50 21
+expect pattern 3
+expect step <5
+# at a bar's start (the loop 95 ms ahead): at once, from its first
+clock 92 21
+midi USB C0 04 00
+clock 1 21
+expect pattern 4
+expect step <5
+midi USB FC 00 00
+wait 300

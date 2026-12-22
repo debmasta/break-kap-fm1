@@ -111,6 +111,8 @@ static uint32_t clk_k = 12u;             /* ticks given in this pair of 16ths (1
 static uint16_t ev_off[EV_MAX];          /* the last render's steps: offsets and places in the bar */
 static uint8_t ev_idx[EV_MAX];
 static uint32_t ev_cnt;
+static uint32_t bar_off;                 /* brk_other_bar: 0 or 16 steps between the loop's place and the count's */
+static volatile uint32_t p_other_bar, other_bar_seen;
 static uint32_t steps_total;             /* steps begun since the reset (the outside clock counts from its start) */
 static int was_playing;                  /* the transport at the last render: a stop fades the break out */
 static volatile uint32_t n_renders;
@@ -744,9 +746,18 @@ void brk_render(float *out, uint32_t n)
     if (p_reset != reset_seen) {
         reset_seen = p_reset;
         step = -1;
+        bar_off = 0u;
         bar = 0u;
         to_next = 0.0f;
         steps_total = 0u;
+    }
+    if (p_other_bar != other_bar_seen) { /* the loop's other bar, from here (brk_other_bar) */
+        uint32_t ns = loop_steps(b);
+        other_bar_seen = p_other_bar;
+        if (step >= 0 && ns > BRK_STEPS_PER_BAR) {
+            step = (int32_t)(((uint32_t)step + BRK_STEPS_PER_BAR) % ns);
+            bar_off = (bar_off + BRK_STEPS_PER_BAR) % ns;
+        }
     }
     clk_cnt = 0u;
     ev_cnt = 0u;
@@ -1245,25 +1256,43 @@ uint32_t brk_step_events(uint16_t *off, uint8_t *idx, uint32_t max)
     return n;
 }
 
-void brk_sync(uint32_t n16, float age)
+void brk_other_bar(void) { p_other_bar++; }
+void brk_sync(uint32_t n16, float age) { (void)brk_sync_to(n16, age, 0); }
+int brk_sync_to(uint32_t n16, float age, int hard)
 {
     float sl = step_len(), len, pos, err;
-    if (!p_playing || !steps_total || !step_in_len)
-        return;
+    if (!p_playing)
+        return 1;
+    if (p_reset != reset_seen || !steps_total || !step_in_len)   /* (its first step still to come) */
+        return 0;
+    while (age < 0.0f && n16) {          /* (still to come: said from the 16th before it) */
+        n16--;
+        age += sl;
+    }
+    if (age < 0.0f)
+        return 1;
     len = (float)step_in_len;
     pos = (float)(steps_total - 1u) + (len - to_next) / len;   /* where the loop is, in 16ths since its start */
     err = pos - ((float)n16 + age / sl);                        /* > 0: the loop is ahead */
-    if (err > 1.5f || err < -1.5f) {     /* far off (a start missed, a tempo jump): the next step is the clock's */
+    if (err > 1.5f || err < -1.5f || (hard && (err > 0.03f || err < -0.03f))) {     /* far off (a start missed, a tempo jump): the next step is the clock's */
         uint32_t n = loop_steps(brk_now);
         uint32_t want = n16 + (uint32_t)(age / sl) + 1u;   /* the 16th that begins next */
-        step = (int32_t)((want + n - 1u) % n);   /* on_step's +1 makes it want's place in the pattern */
+        step = (int32_t)((want + bar_off + n - 1u) % n);   /* on_step's +1 makes it want's place in the pattern */
         steps_total = want;              /* and the ++ after it makes the count want + 1 (number want playing) */
         to_next = 1.0f;
         clk_k = 12u;
-        return;
+        if (hard) {                      /* (when it is due) */
+            to_next = ((float)(want - n16) - age / sl) * sl;
+            if (to_next < 1.0f)
+                to_next = 1.0f;
+            if (to_next > len)
+                to_next = len;
+        }
+        return 1;
     }
     to_next += err * sl * 0.3f;          /* near: eased, a third of the way a beat */
     if (to_next < 1.0f)
         to_next = 1.0f;
+    return 1;
 }
 uint32_t brk_step_len_samples(void) { return (uint32_t)step_len(); }

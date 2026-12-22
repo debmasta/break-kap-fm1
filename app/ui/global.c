@@ -206,6 +206,11 @@ static void draw_global(const brk_status_t *st)
         text_cat(t, " BPM ");
         text_cat(t, PORT_NAME[ext.port % NPORTS]);
         text_cat(t, ext.run ? "  RUNNING" : "  STOPPED");
+        v[0] = 0;                        /* (SELECT: the SYNC OFFSET) */
+        text_cat(v, "OFFSET ");
+        int_text(set.sync_ofs, v + 7);
+        text_cat(v, " MS");
+        cv_text(96, 42, &FONT_XS, v, set.sync_ofs ? C_HI : C_DIM);
     }
     cv_text(96, 30, &FONT_T, t, ext_active() ? C_HI : set.clk_in ? C_WHITE : C_DIM);
     cv_blit(0, 88);
