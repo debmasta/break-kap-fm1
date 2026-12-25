@@ -44,6 +44,9 @@ GAT PAD	gate pad
 RND PAD	random pad
 FLT PAD	filter throw pad
 DUB PAD	dub throw pad
+X#	# times
+# BAR	# bar
+# BARS	# bars
 STOP # BT	stop # beats
 SPIN UP # ST	spin up # steps
 UP # ST	up # steps

@@ -18,6 +18,8 @@ static volatile float p_tempo = 136.9f, p_pitch, p_swing = 0.5f;
 static volatile int p_playing;
 static volatile uint32_t p_pads;         /* bit PAD_*: held */
 static volatile uint32_t p_reset;        /* a count: changed = reset at the next render */
+static volatile int p_resample;          /* RESAMPLE: the tempo moves the loop, not its pitch */
+static brk_padmode_t p_pm = {0u, 2u, 0u, 0u, 0u, 1u, 70u, 0u};   /* (bytes, each read whole) */
 static volatile int p_keep;              /* pitch keeps the length (granular), not the speed */
 static volatile float p_gate = 1.0f;     /* how much of each of the loop's slices sounds */
 static volatile float p_snap = 0.5f;     /* where a key pressed while playing begins: slices (0 at once) */
@@ -58,6 +60,8 @@ typedef struct {
     uint8_t active, loop;
     uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
     float g_pos[2], g_age;               /* KEEP LENGTH: the two grains' read positions, samples into the cycle */
+    float g_left;                        /* > 0: the grains run (this much longer once nothing needs them) */
+    uint8_t late;                        /* STRETCH slowed it: not where the loop is any more */
     float gate_left;                     /* the gate: the break's samples left before it fades (< 0: no gate) */
     /* the slice's own effect (brk_slicefx), set as it starts */
     uint8_t fxt;
@@ -101,6 +105,25 @@ static float key_left;                   /* samples to the next repeat */
 static float key_lo, key_w;              /* its window in the break's samples */
 static float key_pitch;                  /* semitones, while a key's sound plays */
 static uint32_t key_n;                   /* repeats since the key went down */
+/* the two pads' other modes, as bits of their own in the render's pads (pads_mode) */
+#define PADX_STR (1u << 30)
+#define PADX_GLT (1u << 31)
+static uint8_t half_lat, frz_lat;        /* the mode a pad was pressed in, until it is let go */
+/* STRETCH (CHOPPAH 2.0's, choppah-sdk brk_pad.c): the loop goes by steps of its own while the transport runs on */
+static struct {
+    uint8_t held, on, back, now;         /* sounding; its steps run; on the way back; inside one of its steps */
+    int32_t step;
+    uint32_t bar;
+    float left, x, to, at;               /* samples to its next step; the ratio, eased, and where to; 0..1 of the way */
+    float from, back_at, grid;           /* the way back; the key loop's place on the transport's grid */
+} slow = {.x = 1.0f, .to = 1.0f};
+/* GLITCH (choppah-sdk brk_modifier.c): the part playing */
+static struct {
+    uint8_t on, kind, cnt;
+    int32_t slice;
+    float age, len, left, every, pos, held;
+} glt;
+static inline float absf(float x) { return x < 0.0f ? -x : x; }
 /* MIDI clock */
 #define CLK_MAX 32u
 static uint16_t clk_off[CLK_MAX];        /* the last render's ticks: their sample offsets */
@@ -264,7 +287,8 @@ static void voice_start(const brk_break_t *b, int32_t s, int rev, float at, floa
     n->loop = 0;
     n->wrap = (uint8_t)(p_playing && !rev);
     n->g_pos[0] = n->g_pos[1] = n->pos;  /* the grains start on the hit (the second at full: the attack whole) */
-    n->g_age = 0.0f;
+    n->g_age = n->g_left = 0.0f;
+    n->late = 0u;
     n->gate_left = -1.0f;
     voice_fx(n, b, s);
     n->active = 1;
@@ -280,7 +304,7 @@ static void trigger(const brk_break_t *b, int32_t s, int rev)
      * it is, its timing and all (PRD A-10). The markers sit on the hits, up to 2/3 of a 16th off the grid: a jump
      * there would skip a bit or play a hit twice */
     if (c->active && !rev && c->dir > 0.0f && c->wrap && !c->loop && c->amp_to > 0.0f && c->slice >= 0 &&
-        c->slice != s && slx_of(s) == slx_of(c->slice)) {
+        c->slice != s && slx_of(s) == slx_of(c->slice) && !(c->late && !slow.now)) {
         float d = c->pos - (float)b->slice[s], n = (float)b->len;
         if (d > 0.5f * n)
             d -= n;
@@ -510,20 +534,71 @@ static uint32_t pat_pads(void)           /* the pattern's own pad on the step pl
     return pat[(uint32_t)step % BRK_MAX_STEPS].pads & ((1u << BRK_NPADS) - 1u);
 }
 
+static uint32_t glt_kind_of(uint32_t part)
+{
+    uint32_t h = (uint32_t)p_pm.glt_pat * 0x9E3779B1u + part * 0x85EBCA77u + 0x2545F491u;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return h % 100u >= p_pm.glt_amt ? (uint32_t)GK_CLEAN : 1u + (h >> 8) % (BRK_GK - 1u);
+}
+/* a part of GLITCH begins, gs steps long: its treatment, and what it does to the voice now */
+BRK_COLD static void glt_start(const brk_break_t *b, uint32_t gs)
+{
+    uint32_t n = loop_steps(b), at = (uint32_t)step % n, e = at + gs > n ? n : at + gs;
+    float gp = (float)b->len * (float)at / (float)n;
+    int32_t s = (int32_t)(at * b->nslices / n);
+    glt.on = 1u;
+    glt.kind = (uint8_t)glt_kind_of((steps_total % 16u) / gs);
+    glt.age = 0.0f;
+    glt.len = (float)step_in_len * (float)gs;
+    key_pitch = 0.0f;
+    switch (glt.kind) {
+    case GK_STUTTER:                     /* the part's first 1/32 or 1/64, again and again */
+    case GK_STUTTER2:
+        glt.every = glt.left = (float)step_in_len * (glt.kind == GK_STUTTER ? 0.5f : 0.25f);
+        glt.pos = gp;
+        glt.slice = s;
+        voice_start(b, s, 0, gp, 1.0f);
+        break;
+    case GK_REVERSE:                     /* the part backwards */
+        voice_start(b, (int32_t)((e * b->nslices + n - 1u) / n) - 1, 1, (float)b->len * (float)e / (float)n - 1.0f, 1.0f);
+        v[cur].lo = gp;
+        break;
+    case GK_BEND_DOWN:                   /* the pitch bent an octave across the part */
+    case GK_BEND_UP:
+        trigger(b, s, 0);
+        break;
+    default: break;                      /* CLEAN, CRUSH: the loop as it plays */
+    }
+}
+
+static void sound_step(const brk_break_t *b);
 static void on_step(const brk_break_t *b)
 {
     uint32_t n = loop_steps(b);
     const brk_step_t *p;
-    int32_t s = BRK_NO_SLICE;
-    int rev = (pads_now >> PAD_REVERSE) & 1u;
     step = (int32_t)(((uint32_t)(step + 1)) % n);
     if (step == 0)
         bar++;
     step_age = 0.0f;
-    rat_count = 0u;
-    step_pitch = 0.0f;
+    if (!slow.on) {                      /* (STRETCH's steps have theirs) */
+        rat_count = 0u;
+        step_pitch = 0.0f;
+    }
     if (p_ps.gate_div != 0u || !(step & 1))
         gate_pos = 0.0f;                 /* the gate starts with the step (1/8: every other step) */
+    if ((pads_now & PADX_GLT) && !slow.held && key_slice < 0 && pending == BRK_NO_SLICE &&
+        !(pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP))) {
+        uint32_t gs = 1u << (p_pm.glt_grid % BRK_GLT_GRIDS);
+        if (!(steps_total % gs))
+            glt_start(b, gs);
+        if (glt.on && glt.kind != GK_CLEAN && glt.kind != GK_CRUSH)
+            return;                      /* the part owns the voice */
+    } else
+        glt.on = 0u;
     if (suppressed())
         return;
     p = &pat[step];
@@ -543,6 +618,11 @@ static void on_step(const brk_break_t *b)
         key_let_go(b);
     }
     seq_key = -1;
+    if (key_slice < 0 && slow.on) {      /* STRETCH: the loop goes by its own steps (slow_step) */
+        if (roll_arm)
+            roll_begin(b);
+        return;
+    }
     if (key_slice < 0 && p->on && (p->flags & STEP_KEY) && p->slice >= 0 && (uint32_t)p->slice < b->nslices) {
         key_n = 0u;                      /* the pattern presses the key: its loop, its settings, from here */
         key_begin(b, p->slice);
@@ -557,6 +637,15 @@ static void on_step(const brk_break_t *b)
             roll_begin(b);
         return;
     }
+    sound_step(b);
+}
+
+/* the loop's own sound at this step: RANDOM, or the pattern and the generator */
+static void sound_step(const brk_break_t *b)
+{
+    const brk_step_t *p = &pat[step];
+    int32_t s = BRK_NO_SLICE;
+    int rev = (pads_now >> PAD_REVERSE) & 1u;
     if (((pads_now >> PAD_RANDOM) & 1u) && brk_randf(&rng) < p_ps.rnd_amount) {
         s = (int32_t)(brk_rand(&rng) % b->nslices);   /* a random slice, and a random pitch for it */
         step_pitch = (float)(int32_t)((brk_randf(&rng) * 2.0f - 1.0f) * p_ps.rnd_pitch);
@@ -593,6 +682,96 @@ static void on_step(const brk_break_t *b)
     }
     if (roll_arm)
         roll_begin(b);
+}
+
+/* STRETCH's next step: the loop's, sounding as any step does */
+static void slow_step(const brk_break_t *b, float sl, float sw)
+{
+    uint32_t total_bar = bar;
+    int32_t was = step;
+    slow.step = (int32_t)(((uint32_t)(slow.step + 1)) % loop_steps(b));
+    if (!slow.step)
+        slow.bar++;
+    slow.left += 2.0f * sl * ((slow.step & 1) ? 1.0f - sw : sw);
+    rat_count = 0u;
+    if (suppressed() || key_slice >= 0)
+        return;                          /* (a roll, the tape or a key has the voice) */
+    step_pitch = 0.0f;
+    step = slow.step;
+    bar = slow.bar;
+    slow.now = 1u;
+    sound_step(b);
+    slow.now = 0u;
+    step = was;
+    bar = total_bar;
+    rat_len *= slow.x;
+    rat_left *= slow.x;
+}
+
+static const float STR_STEPS[BRK_STR_TIMES] = {0.0f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f};
+/* STRETCH, once a block of n samples: how far from 1 to its ratio (a doubling always takes as long); let go, it falls
+ * back and bounces twice, or is off at once */
+BRK_COLD static void slow_block(uint32_t n, float sl)
+{
+    float r = brk_log2f_c((float)BRK_STR_RATE[p_pm.str_rate % BRK_STR_RATES]), t, h;
+    if (!(pads_now & PADX_STR)) {
+        if (!slow.held)
+            return;
+        t = STR_STEPS[p_pm.str_back % BRK_STR_TIMES];
+        if (!slow.back) {
+            slow.back = 1u;
+            slow.from = brk_log2f_c(slow.to);
+            slow.back_at = 0.0f;
+        }
+        slow.back_at += t > 0.0f ? (float)n / (t * sl) : 1.0f;
+        if (slow.back_at >= 1.0f || slow.from < 0.01f || !p_playing) {   /* landed: the loop where it would have been */
+            if (key_slice >= 0)
+                key_left = slow.grid;
+            slow.held = slow.on = slow.back = 0u;
+            slow.x = slow.to = 1.0f;
+            slow.at = 0.0f;
+            return;
+        }
+        h = slow.back_at * 2.5f;
+        t = h < 2.0f ? h - 1.5f : h - 2.25f;
+        h = slow.from * (h < 1.0f ? 1.0f - h * h : (h < 2.0f ? 0.25f : 0.0625f) - t * t);
+        slow.to = brk_exp2f_c(h > 0.001f ? h : 0.001f);
+    } else {
+        if (slow.back) {                 /* pressed again on its way back: on from there */
+            slow.back = 0u;
+            slow.at = brk_clampf(brk_log2f_c(slow.to) / r, 0.0f, 1.0f);
+        }
+        if (!slow.held) {
+            slow.held = 1u;
+            slow.x = 1.0f;
+            slow.grid = key_left;
+        }
+        t = STR_STEPS[p_pm.str_time % BRK_STR_TIMES];
+        slow.at = t > 0.0f ? brk_clampf(slow.at + (float)n / (t * sl), 0.0f, 1.0f) : 1.0f;
+        slow.to = brk_exp2f_c(r * slow.at);
+    }
+    if (!p_playing)
+        slow.on = 0u;
+    else if (!slow.on && step >= 0 && steps_total) {   /* its steps begin where the transport's are */
+        slow.on = 1u;
+        slow.step = step;
+        slow.bar = bar;
+        slow.left = to_next;
+    }
+}
+
+/* the pads as the render takes them: HALF pressed in STRETCH and FREEZE pressed in GLITCH are pads of their own */
+static uint32_t pads_mode(uint32_t p)
+{
+    if (!((p >> PAD_HALF) & 1u))
+        half_lat = p_pm.half_mode;
+    if (!((p >> PAD_FREEZE) & 1u))
+        frz_lat = p_pm.frz_mode;
+    if (((p >> PAD_HALF) & 1u) && half_lat)
+        p = (p & ~(1u << PAD_HALF)) | PADX_STR;
+    if (((p >> PAD_FREEZE) & 1u) && frz_lat)
+        p = (p & ~(1u << PAD_FREEZE)) | PADX_GLT;
+    return p;
 }
 
 /* pads pressed and let go since the last render */
@@ -656,14 +835,32 @@ static inline float grain_at(const brk_break_t *b, float p)   /* (round the brea
  * was when it began; a grain begins again at the foot of its triangle, so nothing clicks */
 static void voice_tick(const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va)
 {
-    float x;
+    float x, run = inc;                  /* (run: how fast the voice goes along the break: STRETCH slows it, not the grains) */
+    int need;
     if (!o->active)
         return;
-    if (pf > 0.9999f && pf < 1.0001f)
+    need = !(pf > 0.9999f && pf < 1.0001f);
+    if (slow.held) {
+        run = inc / slow.x;
+        need |= slow.x > 1.0001f;
+        if (slow.x > 1.05f)
+            o->late = 1u;
+    }
+    if (need) {
+        if (o->g_left <= 0.0f) {         /* the grains begin where the voice is */
+            o->g_pos[0] = o->g_pos[1] = o->pos;
+            o->g_age = 0.0f;
+        }
+        o->g_left = p_grain * 1.5f;      /* (no longer needed, they run until both are the voice again: no click) */
+    }
+    if (o->g_left <= 0.0f)
         x = hermite(b, o->pos);
     else {
+        o->g_left -= 1.0f;
         float g = p_grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, step = inc * pf * o->dir;
         float w0, w1, age;
+        if (ph0 > 1.0f)                  /* (the grains just made shorter) */
+            ph0 = 1.0f;
         if (ph1 >= 1.0f)
             ph1 -= 1.0f;
         w0 = 1.0f - (ph0 > 0.5f ? 2.0f * ph0 - 1.0f : 1.0f - 2.0f * ph0);
@@ -684,9 +881,9 @@ static void voice_tick(const brk_break_t *b, voice_t *o, float inc, float pf, fl
     *acc += x;
     *ea += x * o->echo;
     *va += x * o->verb;
-    o->pos += inc * o->dir;
+    o->pos += run * o->dir;
     if (o->gate_left >= 0.0f) {          /* gated: once it has played its share, it fades */
-        o->gate_left -= inc;
+        o->gate_left -= run;
         if (o->gate_left < 0.0f && o->amp_to > 0.0f) {
             o->amp_to = 0.0f;
             o->amp_step = o->amp / GATE_FADE;
@@ -725,12 +922,13 @@ void brk_render(float *out, uint32_t n)
 {
     const brk_break_t *b = brk_now;
     uint32_t i, pads = p_pads;
-    float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f), crate = 1.0f;
+    float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f), crate = 1.0f, corr;
     int playing = p_playing, keep = p_keep;
     grain_src_t csrc;
     n_renders++;
     if (playing)                         /* the pads the pattern holds on this step, with the ones held by hand */
         pads |= pat_pads() | pev_pads();
+    pads = pads_mode(pads);
     if (p_swap && (!playing || !b))      /* stopped: a break waiting takes over at once */
         b = swap_now();
     if (!b || !b->len || !b->nslices) {
@@ -820,6 +1018,9 @@ void brk_render(float *out, uint32_t n)
     }
     if (pads != pads_now)
         pads_changed(b, pads, sl);
+    slow_block(n, sl);
+    if (!playing || !(pads_now & PADX_GLT))
+        glt.on = 0u;
     if (roll_pad >= 0 && roll_slice >= 0)    /* the settings, followed while the pads are held */
         roll_len = ROLL_STEPS[p_ps.roll_div[roll_pad] % BRK_ROLL_DIVS] * sl;
     if (((pads_now >> PAD_FREEZE) & 1u) && v[cur].loop && v[cur].slice >= 0 && v[cur].dir > 0.0f) {
@@ -832,6 +1033,7 @@ void brk_render(float *out, uint32_t n)
     if ((pads >> PAD_REVERSE) & 1u)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
+    corr = (float)b->bpm_x100 * 0.01f / (p_tempo > 1.0f ? p_tempo : 1.0f);
     {
         cloudword_t cw;
         cw.w = p_cloud;
@@ -843,7 +1045,18 @@ void brk_render(float *out, uint32_t n)
         crate = (float)b->rate / (float)BRK_SR * brk_exp2f((p_pitch + cloud_pitch) * (1.0f / 12.0f));
     }
     for (i = 0; i < n; i++) {
-        float acc = 0.0f, ea = 0.0f, va = 0.0f, g;
+        float acc = 0.0f, ea = 0.0f, va = 0.0f, g, sp = 1.0f;   /* (sp: how much of a sample passes for the break) */
+        if (slow.held) {
+            slow.x += (slow.to - slow.x) * 0.005f;   /* (eased: no zipper) */
+            if (absf(slow.to - slow.x) < 0.001f)
+                slow.x = slow.to;
+            sp = 1.0f / slow.x;
+            if (key_slice >= 0) {        /* a key's loop: its place on the grid meanwhile */
+                slow.grid -= 1.0f;
+                if (slow.grid <= 0.0f)
+                    slow.grid += key_steps * sl;
+            }
+        }
         if (playing) {
             to_next -= 1.0f;
             if (to_next <= 0.0f) {
@@ -853,6 +1066,8 @@ void brk_render(float *out, uint32_t n)
                 if (p_swap) {            /* a break waiting: in on this step (the main loop asks at a bar's end) */
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
+                    corr = (float)b->bpm_x100 * 0.01f / (p_tempo > 1.0f ? p_tempo : 1.0f);
+                    slow.on = glt.on = 0u;   /* (STRETCH's steps: from the transport's again) */
                 }
                 on_step(b);
                 if (ev_cnt < EV_MAX) {
@@ -885,6 +1100,21 @@ void brk_render(float *out, uint32_t n)
                     step_pitch = rat_pitch;
                 }
             }
+            if (slow.on) {
+                slow.left -= sp;
+                if (slow.left <= 0.0f)
+                    slow_step(b, sl, sw);
+            }
+            if (glt.on) {                /* GLITCH: the part's age; a stutter's repeats */
+                glt.age += 1.0f;
+                if (glt.kind == GK_STUTTER || glt.kind == GK_STUTTER2) {
+                    glt.left -= 1.0f;
+                    if (glt.left <= 0.0f) {
+                        glt.left += glt.every;
+                        voice_start(b, glt.slice, 0, glt.pos, 1.0f);
+                    }
+                }
+            }
         }
         if (pending != BRK_NO_SLICE && pending_wait >= 0.0f && playing && !suppressed()) {
             pending_wait -= 1.0f;        /* a snap less than a step (or OFF): its moment */
@@ -892,7 +1122,7 @@ void brk_render(float *out, uint32_t n)
                 key_snapped(b);
         }
         if (key_slice >= 0 && !suppressed()) {   /* the key loop: its window again, every key_steps 16ths */
-            key_left -= 1.0f;
+            key_left -= sp;
             if (key_left <= 0.0f) {      /* (the settings as they are now: a one shot turned back to a loop
                                           * loops again) */
                 key_refresh(b, key_slice);
@@ -935,15 +1165,26 @@ void brk_render(float *out, uint32_t n)
             if ((pads_now >> PAD_FREEZE) & 1u)
                 fxp += p_ps.frz_pitch;
             fxp += key_pitch;
+            if (glt.on && (glt.kind == GK_BEND_DOWN || glt.kind == GK_BEND_UP))
+                fxp += (glt.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(glt.age / (glt.len + 1.0f), 0.0f, 1.0f);
             pf = brk_exp2f((p_pitch + step_pitch + fxp) * (1.0f / 12.0f));
             inc = ratio * half * tape;
-            if (!keep) {                 /* SPEED: the pitch is the speed */
+            if (p_resample)              /* RESAMPLE: the tempo's repitch taken out of the grains */
+                pf *= corr;
+            else if (!keep) {            /* SPEED: the pitch is the speed */
                 inc *= pf;
                 pf = 1.0f;
             }
         }
         voice_tick(b, &v[0], inc, pf, &acc, &ea, &va);
         voice_tick(b, &v[1], inc, pf, &acc, &ea, &va);
+        if (glt.on && glt.kind == GK_CRUSH) {   /* GLITCH's crush: held at ~7 kHz, 4 bits and the sign */
+            if (++glt.cnt >= 6u) {
+                glt.cnt = 0u;
+                glt.held = (float)(int32_t)(acc * (1.0f / 2048.0f)) * 2048.0f;
+            }
+            acc = glt.held;
+        }
         if (grain_active(&cloud)) {      /* a CLOUD key's grains (the tape stop slows them too) */
             csrc.rate = crate * tape;
             acc += grain_tick(&cloud, &csrc);
@@ -972,7 +1213,11 @@ void brk_render(float *out, uint32_t n)
     status.slice = v[cur].active ? v[cur].slice : -1;
     status.bar = bar;
     status.pos = v[cur].pos;
-    status.pads = pads_now;
+    status.pads = (pads_now & 0xFFFFu) | (pads_now & PADX_STR ? 1u << PAD_HALF : 0u) |
+                  (pads_now & PADX_GLT ? 1u << PAD_FREEZE : 0u);
+    status.stretch = slow.held ? slow.x : 1.0f;
+    status.glt = glt.on;
+    status.glt_kind = glt.kind;
     status.playing = (uint8_t)playing;
     status.roll_div = (uint8_t)(roll_pad >= 0 ? p_ps.roll_div[roll_pad] % BRK_ROLL_DIVS : 0u);
     status.roll_n = (uint16_t)roll_n;
@@ -1065,6 +1310,9 @@ BRK_COLD void brk_init(void)
         for (k = 0; k < BRK_KEYS; k++)
             brk_slicefx(k, &f);
     }
+    slow.held = slow.on = slow.back = glt.on = 0u;
+    slow.x = slow.to = 1.0f;
+    slow.at = 0.0f;
     q_r = q_w;
     p_gen.complexity = 0.0f;
     p_gen.anchor = 0.7f;
@@ -1176,10 +1424,15 @@ BRK_COLD void brk_reset(void) { p_reset++; }
 BRK_COLD void brk_tempo(float bpm) { p_tempo = brk_clampf(bpm, 40.0f, 300.0f); }
 float brk_get_tempo(void) { return p_tempo; }
 BRK_COLD void brk_pitch(float st) { p_pitch = brk_clampf(st, -24.0f, 24.0f); }
-BRK_COLD void brk_pitch_mode(int keep_length, float grain_ms)
+const uint8_t BRK_STR_RATE[BRK_STR_RATES] = {2u, 3u, 4u, 6u, 8u, 12u, 16u, 24u, 32u};
+const char *const BRK_STR_TIME_NAME[BRK_STR_TIMES] = {"OFF", "1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS"};
+BRK_COLD void brk_padmode(const brk_padmode_t *m) { p_pm = *m; }
+
+BRK_COLD void brk_pitch_mode(int mode, float grain_ms)
 {
     p_grain = brk_clampf(grain_ms, 10.0f, 80.0f) * ((float)BRK_SR / 1000.0f);
-    p_keep = keep_length != 0;
+    p_keep = mode != 0;
+    p_resample = mode == 2;
 }
 BRK_COLD void brk_swing(float s) { p_swing = brk_clampf(s, 0.5f, 0.75f); }
 BRK_COLD void brk_gate(float g) { p_gate = brk_clampf(g, 0.05f, 1.0f); }

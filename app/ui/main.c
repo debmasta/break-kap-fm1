@@ -307,7 +307,7 @@ static void input(void)
         } else if (kdn >> BK[i] & 1u && ui.page != PG_ARP && btn & 1u << B_SEL && ui.rec) {
             ui.erase |= (uint16_t)(1u << i);   /* SEL + a black key with REC: its pad erased where it is held */
             ui.tap_combo = 1u;           /* (not a tap) */
-            app_say("ERASE", PAD_TITLE[i]);
+            app_say("ERASE", pad_title(i));
         } else if (kdn >> BK[i] & 1u && ui.page != PG_ARP) {
             brk_pad((int)i, 1);
             ui.pad_focus = (int8_t)i;
@@ -958,7 +958,7 @@ static const char *foot_knob(uint32_t i, char *t)
         return key_knobs(ui.shown - 100)[i];
     }
     if (ui.shown >= 0) {                 /* a pad held: its own settings */
-        name = PAD_KNOB[ui.shown][i];
+        name = pad_knob_name(ui.shown, (int)i);
         if (!name)
             return 0;
         if (ui.shown == PAD_DUB && delay_slot() >= 0)

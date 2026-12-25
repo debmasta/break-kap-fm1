@@ -75,6 +75,21 @@ typedef struct {
     float rnd_pitch;                     /* 0..12 semitones of random pitch */
 } brk_padset_t;
 extern const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS];
+/* (BREAK KAP FM-1, 25 Dec 2026, from CHOPPAH 2.0) the HALF pad's other mode, STRETCH: the break in slow motion, its
+ * pitch kept, 2x..32x; the FREEZE pad's, GLITCH: the bar in parts on the grid, each with its own treatment */
+#define BRK_STR_RATES 9u                 /* 2 3 4 6 8 12 16 24 32 */
+#define BRK_STR_TIMES 8u                 /* OFF, 1/16 .. 4 bars */
+#define BRK_GLT_GRIDS 3u                 /* 1/16 1/8 1/4 */
+extern const uint8_t BRK_STR_RATE[BRK_STR_RATES];
+extern const char *const BRK_STR_TIME_NAME[BRK_STR_TIMES];
+typedef struct {
+    uint8_t half_mode;                   /* 0 HALF, 1 STRETCH */
+    uint8_t str_rate;                    /* BRK_STR_RATE */
+    uint8_t str_time, str_back;          /* how long down to the rate, and (let go) back up, bouncing */
+    uint8_t frz_mode;                    /* 0 FREEZE, 1 GLITCH */
+    uint8_t glt_grid, glt_amt, glt_pat;  /* a part's length; 0..100 % of them treated; which pattern, 0..31 */
+} brk_padmode_t;
+enum { GK_CLEAN, GK_STUTTER, GK_STUTTER2, GK_CRUSH, GK_BEND_DOWN, GK_BEND_UP, GK_REVERSE, BRK_GK };
 
 /* the white keys' own settings, tuned with K1-K4 while a key is held (PRD B-10a). Held, a key loops a window that
  * starts in its slice: LENGTH slices long (1/8 .. 16 of them), from START sixteenths into the slice, at PITCH, in
@@ -133,6 +148,8 @@ typedef struct {
     int8_t bar16;                        /* the step's place in the bar, 0..15 (as brk_step_events), -1 none yet */
     uint8_t cloud;                       /* a key's grain cloud sounds (BREAK KAP FM-1) */
     uint16_t grain[GRAIN_N];             /* its grains along the key's window, 1..65535 (0: silent) */
+    float stretch;                       /* STRETCH's ratio now, 1: none */
+    uint8_t glt, glt_kind;               /* GLITCH: a part plays, its treatment (GK_*) */
 } brk_status_t;
 
 void brk_init(void);
@@ -151,8 +168,10 @@ void brk_pitch(float semitones);         /* -24..+24, on top of the tempo's repi
 /* how pitch sounds (PRD E-9): SPEED, the classic repitch (up is shorter, down longer), or KEEP LENGTH: the voices
  * run at the tempo's speed and two overlapping grains of grain_ms (10..80) read them at the pitch, so a slice keeps
  * its length. Applies to every pitch in semitones (OCT, steps, a key's, the roll's and the freeze's); the tempo's
- * repitch, HALF, REVERSE's speed and the tape stop stay speed */
-void brk_pitch_mode(int keep_length, float grain_ms);
+ * repitch, HALF, REVERSE's speed and the tape stop stay speed. mode 0 SPEED, 1 KEEP LENGTH, 2 RESAMPLE: as KEEP LENGTH,
+ * and the tempo no longer changes the break's pitch either */
+void brk_pitch_mode(int mode, float grain_ms);
+void brk_padmode(const brk_padmode_t *m);   /* main loop: a pad held keeps its mode until let go */
 void brk_swing(float s);                 /* 0.5 straight .. 0.75 */
 /* the gate (PRD B-30): how much of each slice the loop plays sounds, 0.05..1 (1: all of it). A slice gated at g
  * fades out once it has played g of its own length (at whatever speed), so it follows the tempo and the pitch. For

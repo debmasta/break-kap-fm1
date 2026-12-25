@@ -26,7 +26,7 @@ static void global_value(int i, char *t)
     }
     if (ui.gpage) {                      /* the pitch: speed or keep length, the grains */
         if (i == 0)
-            text_cat(t, pitch_keeps() ? "KEEP LEN" : "SPEED");
+            text_cat(t, set.pitch_keep == 3u ? "RESAMPLE" : pitch_keeps() ? "KEEP LEN" : "SPEED");
         else if (i == 1) {
             int_text(set.grain_ms ? set.grain_ms : 30, t);
             text_cat(t, " MS");
@@ -68,7 +68,8 @@ static void global_turn(int i, int32_t d)
     }
     if (ui.gpage) {
         if (i == 0)
-            set.pitch_keep = d > 0 ? 1u : 2u;   /* right KEEP LENGTH, left SPEED */
+            set.pitch_keep = d > 0 ? (set.pitch_keep == 2u ? 1u : 3u) : set.pitch_keep == 3u ? 1u : 2u;
+                                         /* left to right: SPEED, KEEP LENGTH, RESAMPLE */
         else if (i == 1)
             set.grain_ms = (uint8_t)clamp((int32_t)(set.grain_ms ? set.grain_ms : 30u) + d * 5, 10, 80);
         else if (i == 2)
@@ -85,7 +86,7 @@ static void global_turn(int i, int32_t d)
             return;
         }
         global_value(i, t);
-        app_say(i == 0 ? "PITCH" : i == 1 ? "GRAIN" : "SNAP", i == 0 && pitch_keeps() ? "KEEP LENGTH"
+        app_say(i == 0 ? "PITCH" : i == 1 ? "GRAIN" : "SNAP", i == 0 ? pitch_name()
                 : i == 2 ? SNAP_NAME[snap_index()] : t);
         changed();
         return;
@@ -157,8 +158,8 @@ static void draw_global(const brk_status_t *st)
     if (ui.gpage) {                      /* the pitch: what the mode does, the pitch now */
         cv_begin(240, 52, C_BLACK);
         cv_text(6, 2, &FONT_T, "PITCH", C_GRAY);
-        cv_text(96, 2, &FONT_T, pitch_keeps() ? "KEEP LENGTH" : "SPEED", C_HI);
-        cv_text(96, 16, &FONT_XS, pitch_keeps() ? "SLICES KEEP LENGTH" : "PITCH CHANGES LENGTH", C_DIM);
+        cv_text(96, 2, &FONT_T, pitch_name(), C_HI);
+        cv_text(96, 16, &FONT_XS, set.pitch_keep == 3u ? "TEMPO KEEPS THE PITCH" : pitch_keeps() ? "SLICES KEEP LENGTH" : "PITCH CHANGES LENGTH", C_DIM);
         cv_text(6, 30, &FONT_T, "NOW", C_GRAY);
         t[0] = set.pitch > 0 ? '+' : 0;
         t[1] = 0;

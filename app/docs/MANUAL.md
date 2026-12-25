@@ -476,13 +476,18 @@ connect from a MIDI app's Bluetooth MIDI page (GarageBand: a song's Settings →
 
 | Knob | Sets | |
 | --- | --- | --- |
-| K1 PITCH | KEEP LENGTH (the default) · SPEED | KEEP LENGTH changes the pitch only: each slice keeps its length (a granular pitch shift), so a key pitched +7 still fills its loop. SPEED is the classic repitch: up plays faster and shorter, down slower and longer (K1 left) |
+| K1 PITCH | SPEED · KEEP LENGTH (the default) · RESAMPLE | RESAMPLE: as KEEP LENGTH, and turning the tempo no longer changes the break's pitch (K1 all the way right). KEEP LENGTH changes the pitch only: each slice keeps its length (a granular pitch shift), so a key pitched +7 still fills its loop. SPEED is the classic repitch: up plays faster and shorter, down slower and longer (K1 left) |
 | K2 GRAIN | 10 … 80 ms | KEEP LENGTH's grains: shorter keeps hits tight, longer sounds smoother on held sounds |
 | K3 SNAP | OFF · 1/8 · 1/4 · 1/2 · 1 (the default) · 2 · 4 slices | Where a white key pressed while playing lands: at once (OFF), or at the next point of a grid that many slices apart, counted from the top of the pattern. The panel says what it is in this break (on the 2-bar breaks 1 slice = 1/8, 1/2 slice = 1/16, 2 slices = 1/4). Stopped, keys always play at once |
 | K4 RESET ALL | Turn once ("RESET ALL?"), then again within 3 seconds | Clears everything back to how it came: tempo, generator, FX chain, kick, snare and hat, mixer, keys, slices, GLOBAL, Bluetooth audio, and all 16 patterns; the first break is chosen and it is saved at once. Bluetooth pairings are kept. The screen says so: LOBOTOMIZED, for 3 seconds (a key or button ends it sooner) |
 
 It covers every pitch in semitones: OCT, a key's pitch, the roll's pitch a repeat, the freeze's pitch, steps. The
 tempo's own repitch, HALF, REVERSE's speed and the tape stop stay speed effects.
+
+**STRETCH** (the HALF pad, held: K4 MODE right): the break in slow motion with its pitch kept, X2 to X32 (K1 RATE). K2 DOWN is
+how long it takes to get there, K3 BACK how long it takes to come back once let go (it bounces twice); OFF: at once. The
+loop is back where it would have been. **GLITCH** (the FREEZE pad, held: K4 MODE right): the bar cut in parts (K1 GRID), so
+many of them (K2 AMOUNT) stuttered, crushed, bent or reversed, K3 another PATTERN. Both from CHOPPAH 2.0.
 
 ![RESET ALL done: the lobotomy screen](img/screen-lobotomized.png "LOBOTOMIZED")
 

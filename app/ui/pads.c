@@ -11,6 +11,23 @@ static const char *const PAD_KNOB[BRK_NPADS][4] = {
     {"TIME", "FEEDBACK", "TONE", "MIX"}};
 static const char *const PAD_TITLE[BRK_NPADS] = {"ROLL", "ROLL", "ROLL", "REVERSE", "FREEZE", "HALF SPEED",
                                                   "TAPE STOP", "GATE", "RANDOM", "FILTER", "DUB"};
+/* (BREAK KAP FM-1, 25 Dec 2026) HALF's STRETCH and FREEZE's GLITCH, CHOPPAH 2.0's; K4, held, is the MODE and
+ * K1-K3 are the mode's own */
+static const char *const PAD_KNOB_X[2][4] = {{"RATE", "DOWN", "BACK", "MODE"}, {"GRID", "AMOUNT", "PATTERN", "MODE"}};
+static int pad_x(int pad)                /* the pad's other mode: 0 STRETCH, 1 GLITCH; -1 as ever */
+{
+    return pad == PAD_HALF && set.pmode.half_mode ? 0 : pad == PAD_FREEZE && set.pmode.frz_mode ? 1 : -1;
+}
+static const char *pad_title(int pad)
+{
+    int x = pad_x(pad);
+    return x == 0 ? "STRETCH" : x > 0 ? "GLITCH" : PAD_TITLE[pad];
+}
+static const char *pad_knob_name(int pad, int k)
+{
+    int x = pad_x(pad);
+    return x >= 0 ? PAD_KNOB_X[x][k] : k == 3 && (pad == PAD_HALF || pad == PAD_FREEZE) ? "MODE" : PAD_KNOB[pad][k];
+}
 static const char *const FRZ_LEN_NAME[4] = {"SLICE", "1/2", "1/4", "1/8"};
 
 /* -1..1 as the DJ filter's frequency: "LP 340HZ" / "HP 1.2K" */
@@ -46,7 +63,27 @@ static void pad_knob_value(int pad, int k, char *t)
 {
     const brk_padset_t *p = &set.pads;
     const brk_fx_t *f = &set.fx;
+    const brk_padmode_t *m = &set.pmode;
+    int x = pad_x(pad);
     t[0] = 0;
+    if (k == 3 && (pad == PAD_HALF || pad == PAD_FREEZE)) {
+        text_cat(t, pad == PAD_HALF && x < 0 ? "HALF" : pad_title(pad));
+        return;
+    }
+    if (x == 0) {
+        if (k == 0) {
+            t[0] = 'X';
+            int_text(BRK_STR_RATE[m->str_rate % BRK_STR_RATES], t + 1);
+        } else
+            text_cat(t, BRK_STR_TIME_NAME[(k == 1 ? m->str_time : m->str_back) % BRK_STR_TIMES]);
+        return;
+    }
+    if (x == 1) {
+        if (k == 0) text_cat(t, m->glt_grid == 0u ? "1/16" : m->glt_grid == 1u ? "1/8" : "1/4");
+        else if (k == 1) pct_text((float)m->glt_amt * 0.01f, t);
+        else int_text(m->glt_pat + 1, t);
+        return;
+    }
     switch (pad <= PAD_ROLL32 ? 0 : pad) {
     case 0:
         if (k == 0) text_cat(t, BRK_ROLL_DIV_NAME[p->roll_div[pad] % BRK_ROLL_DIVS]);
@@ -99,9 +136,25 @@ static void pad_knob_turn(int pad, int k, int32_t d)
     brk_padset_t *p = &set.pads;
     brk_fx_t *f = &set.fx;
     char t[16];
-    if (pad < 0 || pad >= BRK_NPADS || k < 0 || k > 3 || !PAD_KNOB[pad][k])
+    if (pad < 0 || pad >= BRK_NPADS || k < 0 || k > 3 || !pad_knob_name(pad, k))
         return;
     ui.zk = (uint8_t)k;                  /* (ZOOM shows it) */
+    if (pad == PAD_HALF || pad == PAD_FREEZE) {
+        brk_padmode_t *m = &set.pmode;
+        int x = pad_x(pad);
+        uint8_t *v = 0;
+        int32_t hi = 0;
+        if (k == 3) { v = pad == PAD_HALF ? &m->half_mode : &m->frz_mode; hi = 1; }
+        else if (x == 0) { v = k == 0 ? &m->str_rate : k == 1 ? &m->str_time : &m->str_back; hi = k ? BRK_STR_TIMES - 1 : BRK_STR_RATES - 1; }
+        else if (x == 1) { v = k == 0 ? &m->glt_grid : k == 1 ? &m->glt_amt : &m->glt_pat; hi = k == 0 ? 2 : k == 1 ? 100 : 31; }
+        if (v) {
+            *v = (uint8_t)clamp((int32_t)*v + (hi == 100 ? 5 * d : d), 0, hi);
+            pad_knob_value(pad, k, t);
+            app_say(pad_knob_name(pad, k), t);
+            changed();
+            return;
+        }
+    }
     switch (pad <= PAD_ROLL32 ? 0 : pad) {
     case 0:
         if (k == 0) p->roll_div[pad] = (uint8_t)clamp((int32_t)p->roll_div[pad] + d, 0, BRK_ROLL_DIVS - 1);
@@ -153,7 +206,7 @@ static void pad_knob_turn(int pad, int k, int32_t d)
     default: break;
     }
     pad_knob_value(pad, k, t);
-    app_say(PAD_KNOB[pad][k], t);
+    app_say(pad_knob_name(pad, k), t);
     changed();
 }
 
@@ -186,9 +239,21 @@ static const uint8_t Z_DICE[6][6] = {     /* a die's faces: its pips, x << 4 | y
     {0x77}, {0x44, 0xAA}, {0x44, 0x77, 0xAA}, {0x44, 0xAA, 0x4A, 0xA4}, {0x44, 0xAA, 0x4A, 0xA4, 0x77},
     {0x43, 0x47, 0x4B, 0xA3, 0xA7, 0xAB}};
 static float z_filt(float x, float c) { return x < c ? 4.0f : 4.0f + (x - c) * (x - c) * 0.6f; }
+static const brk_status_t *z_st;           /* (draw_zoom's) */
 static int z_pix(int pad, int x, int y, uint32_t now)   /* the picture's pixel x, y (0..15) lit */
 {
     int X = 2 * x - 15, Y = 2 * y - 15, aX = X < 0 ? -X : X, aY = Y < 0 ? -Y : Y, i;
+    if (pad_x(pad) == 0) {               /* STRETCH: the wave drawn out as the ratio grows */
+        float s = z_st->stretch, a;
+        a = brk_sin_turns((float)X * 0.07f / (s > 1.0f ? 1.0f + (s - 1.0f) * 0.35f : 1.0f) + (float)(now % 2000u) * 0.0005f);
+        a = a * 4.5f - (float)Y * 0.5f;
+        return (a > -1.6f && a < 1.6f) || y == 0 || y == 15;
+    }
+    if (pad_x(pad) > 0) {                /* GLITCH: the picture torn in bands, as the part's treatment goes */
+        uint32_t k = z_st->glt ? z_st->glt_kind : 0u, h = z_hash((uint32_t)y / 2u, k, k ? now / 60u : 0u);
+        int xx = x + (k ? (int)(h % 7u) - 3 : 0);
+        return y > 0 && y < 15 && xx >= 3 && xx <= 12 && (k == GK_CRUSH ? ((xx / 3 + y / 3) & 1) : (y / 2 + xx / 5) % 2 == 0);
+    }
     switch (pad <= PAD_ROLL32 ? 0 : pad) {
     case 0: {                            /* bars repeating, as fine as the roll's rate, running */
         uint32_t dv = set.pads.roll_div[pad] % BRK_ROLL_DIVS;
@@ -255,6 +320,15 @@ static float z_frac(int pad, int k)      /* K1-K4's setting along its range (0..
 {
     const brk_padset_t *p = &set.pads;
     const brk_fx_t *f = &set.fx;
+    const brk_padmode_t *m = &set.pmode;
+    int x = pad_x(pad);
+    if (k == 3 && (pad == PAD_HALF || pad == PAD_FREEZE))
+        return x >= 0 ? 1.0f : 0.0f;
+    if (x == 0)
+        return k == 0 ? (float)m->str_rate / (float)(BRK_STR_RATES - 1u)
+                      : (float)(k == 1 ? m->str_time : m->str_back) / (float)(BRK_STR_TIMES - 1u);
+    if (x == 1)
+        return k == 0 ? (float)m->glt_grid * 0.5f : k == 1 ? (float)m->glt_amt * 0.01f : (float)m->glt_pat / 31.0f;
     switch (pad <= PAD_ROLL32 ? 0 : pad) {
     case 0: return k == 0 ? (float)(p->roll_div[pad] % BRK_ROLL_DIVS) / (float)(BRK_ROLL_DIVS - 1u)
                    : k == 1 ? (p->roll_decay + 0.9f) / 1.8f : k == 2 ? (p->roll_pitch + 12.0f) / 24.0f
@@ -333,8 +407,9 @@ static void draw_zoom(int pad, const brk_status_t *st, uint32_t now)
     const char *kn[4];
     uint32_t sig = 0u, i, held = 0u, full = pad != ui.zpad;
     int32_t s, x, y;
+    z_st = st;
     t[0] = 0;
-    text_cat(t, PAD_TITLE[pad]);
+    text_cat(t, pad_title(pad));
     if (pad <= PAD_ROLL32) {
         text_cat(t, " ");
         text_cat(t, BRK_ROLL_DIV_NAME[set.pads.roll_div[pad] % BRK_ROLL_DIVS]);

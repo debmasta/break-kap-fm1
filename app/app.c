@@ -48,7 +48,7 @@ typedef struct {
     uint8_t clk_out;                     /* MIDI clock out: 0 off, 1 on (24 a beat while playing, start / stop) */
     uint8_t ble_off;                     /* Bluetooth MIDI: 0 on (the default), 1 off */
     uint8_t midi_to;                     /* where MIDI goes: 0 USB and Bluetooth, 1 USB, 2 Bluetooth */
-    uint8_t pitch_keep;                  /* pitch: 1 KEEP LENGTH (granular; the default), 2 SPEED (repitch) */
+    uint8_t pitch_keep;                  /* pitch: 1 KEEP LENGTH (granular; the default), 2 SPEED (repitch), 3 RESAMPLE */
     uint8_t grain_ms;                    /* its grains, 10..80 ms */
     uint8_t gate;                        /* how much of each slice sounds, 5..100 % (100: off) */
     uint8_t snap;                        /* where a key lands while playing: SNAP_SL index + 1 */
@@ -104,6 +104,8 @@ typedef struct {
     /* (appended 22 Dec 2026, BREAK KAP FM-1: the SYNC OFFSET, SELECT while an outside clock leads: the loop this many
      * ms after the clock, or (< 0) ahead of it: what the sound takes to come in over USB) */
     int16_t sync_ofs;
+    /* (appended 25 Dec 2026, BREAK KAP FM-1: the HALF pad's STRETCH and the FREEZE pad's GLITCH, CHOPPAH 2.0's) */
+    brk_padmode_t pmode;
 } settings_t;
 #define SET_SIZE_MIN offsetof(settings_t, rsv2)   /* the shortest save that loads: CHP7's first size */
 _Static_assert(sizeof(settings_t) <= 3840u, "a store object holds 3840 bytes");
@@ -161,6 +163,9 @@ static void settings_defaults(void)
     set.gen.phrase_bars = 4u;
     brk_fx_defaults(&set.fx);
     set.pitch_keep = 1u;
+    set.pmode.str_rate = 2u;             /* 4x, at once, back at once; GLITCH: 1/8, 70 % */
+    set.pmode.glt_grid = 1u;
+    set.pmode.glt_amt = 70u;
     set.grain_ms = 30u;
     set.gate = 100u;
     set.snap = 5u;                       /* 1 slice */
@@ -324,6 +329,7 @@ static void kmem_go(uint32_t n)          /* KICK n + 1 playing (its volume: the 
 }
 
 static int pitch_keeps(void) { return set.pitch_keep != 2u; }   /* KEEP LENGTH unless SPEED was chosen */
+static const char *pitch_name(void) { return set.pitch_keep == 3u ? "RESAMPLE" : pitch_keeps() ? "KEEP LENGTH" : "SPEED"; }
 
 /* the snap: where a white key pressed while playing lands, in slices (GLOBAL, second half, K3) */
 #define SNAPS 7u
@@ -349,7 +355,8 @@ static void settings_apply(void)
     }
     brk_fx_tempo((float)set.tempo_x10 * 0.1f);
     brk_padset(&set.pads);
-    brk_pitch_mode(pitch_keeps(), (float)(set.grain_ms ? set.grain_ms : 30u));
+    brk_padmode(&set.pmode);
+    brk_pitch_mode(set.pitch_keep == 3u ? 2 : pitch_keeps(), (float)(set.grain_ms ? set.grain_ms : 30u));
     brk_gate((float)(set.gate ? set.gate : 100u) * 0.01f);
     brk_snap(SNAP_SL[snap_index()]);
     kick_set(&set.kick);
