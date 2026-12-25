@@ -201,6 +201,7 @@ void brk_cloud(const grain_set_t *g);   /* the CLOUD keys' sound (a word; main l
 #define BRK_PEV_N 46u
 #define BRK_PEV(start, len, pad) ((uint32_t)(start) | (uint32_t)(len) << 9 | (uint32_t)(pad) << 19)
 void brk_padev(const uint32_t *iv, uint32_t n, uint32_t steps);
+uint32_t brk_padev_ids(void);            /* render: the ids held at this block (bits 16 on: the ARP page's effects) */
 void brk_cloud_defaults(grain_set_t *g);
 void brk_padset(const brk_padset_t *p);  /* main loop; the render follows it at once, also while a pad is held */
 void brk_seed(uint32_t seed);

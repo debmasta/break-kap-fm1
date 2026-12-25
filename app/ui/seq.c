@@ -150,7 +150,6 @@ static void rec_pads(uint32_t add, uint32_t erase)
  * SEL + the key erases that much of it. pev_put: the pad's pieces as a mask of the pattern's ticks, the piece added or taken
  * away, the pieces again */
 /* (ids: 0..10 the pads, 16..26 the ARP page's effects as played, 20 Dec 2026: on any page, held or latched) */
-#define PEV_ARP 16u
 #define PEV_IDS (PEV_ARP + NPFX)
 #define PEV_ID_OK(i) ((i) < BRK_NPADS || ((i) >= PEV_ARP && (i) < PEV_IDS))
 static uint16_t pev_t0[PEV_IDS] PLAT_POOL, pev_acc[PEV_IDS] PLAT_POOL;
@@ -254,7 +253,8 @@ static void rec_pev_end(void)            /* REC off, or stopped, with keys still
             pev_put(i, pev_t0[i], pev_acc[i] ? pev_acc[i] : 1u, (int)(pev_er >> i & 1u), T);
     pev_held = 0u;
 }
-static uint32_t pev_arp(void)            /* the ARP effects REC wrote, on now (bit i: black key i), as the pads in brk.c */
+static uint32_t pev_arp(uint32_t ahead)  /* the ARP effects REC wrote, on now or within `ahead` 16ths of a step (bit i:
+                                          * black key i); the render itself plays them (brk_padev_ids) */
 {
     uint32_t T, i, m = 0u, p = set.pattern % NPAT, n = pevs.n[p];
     int t = pev_tick(&T);
@@ -262,7 +262,7 @@ static uint32_t pev_arp(void)            /* the ARP effects REC wrote, on now (b
         return 0u;
     for (i = 0; i < n; i++) {
         uint32_t w = pevs.iv[p][i], id = w >> 19 & 31u, s = w & 511u, len = w >> 9 & 1023u;
-        if (id >= PEV_ARP && id < PEV_IDS && (len >= T || ((uint32_t)t + T - s) % T < len))
+        if (id >= PEV_ARP && id < PEV_IDS && (len + ahead >= T || ((uint32_t)t + ahead + T - s) % T < len + ahead))
             m |= 1u << (id - PEV_ARP);
     }
     return m;

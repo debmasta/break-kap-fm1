@@ -61,6 +61,8 @@ typedef char pad_st_fits[sizeof(slot_st_t) <= BRK_PAD_ST_BYTES ? 1 : -1];
  * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
 static volatile brk_fxslot_t p_pad[BRK_PAD_V];
 static volatile uint32_t p_pad_on;
+static volatile uint8_t p_pad_id[BRK_PAD_V];   /* REC's id playing this voice, as the render counts (0: none) */
+void brk_fx_pad_id(uint32_t v, uint32_t id) { p_pad_id[v % BRK_PAD_V] = (uint8_t)id; }
 static brk_fxslot_t pad_sl[BRK_PAD_V];
 static float pad_g[BRK_PAD_V], pad_pk[BRK_PAD_V];
 static uint32_t pad_busy;
@@ -1261,6 +1263,9 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
                     brk_clampf(fx.dub_mix, 0.0f, 1.0f));
     rv_taken = dl_taken = 0;
     pads_on = p_pad_on;
+    for (k = 0; k < BRK_PAD_V; k++)      /* (REC's effects: on and off by the block, not by the screen's frames) */
+        if (p_pad_id[k])
+            pads_on |= (brk_padev_ids() >> p_pad_id[k] & 1u) << k;
     for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain's settings, then the pads', once a block (each modulated first) */
         brk_fxx_t xx;
         brk_fxslot_t *f;

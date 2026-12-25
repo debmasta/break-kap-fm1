@@ -14,6 +14,9 @@ static void pfx_say(uint32_t i)
     app_say(n, pfx_latched >> i & 1u ? "HOLD" : BRK_FXT_NAME[set.pfx[i % NPFX].type % BRK_NFXT]);
 }
 
+#define PEV_ARP 16u                      /* (seq.c's: REC's ids from here on are the ARP page's effects) */
+static uint32_t pev_arp(uint32_t ahead);
+static int playing_now(void);
 static uint32_t pfx_pick(uint32_t on, uint32_t busy)   /* the voice a key pressed gets */
 {
     uint32_t v, pass, best = BRK_PAD_V;
@@ -35,10 +38,10 @@ static uint32_t pfx_pick(uint32_t on, uint32_t busy)   /* the voice a key presse
 static void pfx_update(uint32_t now)
 {
     static uint32_t was;
-    uint32_t on = pfx_on(), busy = brk_fx_pad_busy(), v, i;
+    uint32_t on = pfx_on(), busy = brk_fx_pad_busy(), v, i, soon = playing_now() ? pev_arp(12u) & ~on : 0u;
     for (v = 0; v < BRK_PAD_V; v++) {    /* a key let go whose voice is quiet: the voice free */
         i = pfx_owner[v];
-        if (i && !(on >> (i - 1u) & 1u) && !(busy >> v & 1u)) {
+        if (i && !((on | soon) >> (i - 1u) & 1u) && !(busy >> v & 1u)) {
             pfx_vox[i - 1u] = 0u;
             pfx_owner[v] = 0u;
         }
@@ -54,13 +57,24 @@ static void pfx_update(uint32_t now)
             pfx_vox[i] = (uint8_t)(v + 1u);
             pfx_age[v] = now;
         }
+    for (i = 0; i < NPFX; i++)           /* REC's next ones: a free voice ready before they begin (none: as they do) */
+        if (soon >> i & 1u && !pfx_vox[i] && set.pfx[i].type != FXT_EMPTY)
+            for (v = 0; v < BRK_PAD_V; v++)
+                if (!pfx_owner[v] && !(busy >> v & 1u)) {
+                    pfx_owner[v] = (uint8_t)(i + 1u);
+                    pfx_vox[i] = (uint8_t)(v + 1u);
+                    pfx_age[v] = now;
+                    break;
+                }
     was = on;
     for (v = 0; v < BRK_PAD_V; v++)
         if (pfx_owner[v]) {
             i = pfx_owner[v] - 1u;
-            brk_fx_set_pad(v, &set.pfx[i], on >> i & 1u);
+            brk_fx_set_pad(v, &set.pfx[i], (uint32_t)(pfx_held | pfx_latched) >> i & 1u);
             brk_fx_set_fxx(BRK_FX_SLOTS + v, &set.pfxx[i]);
-        }
+            brk_fx_pad_id(v, PEV_ARP + i);
+        } else
+            brk_fx_pad_id(v, 0u);
 }
 
 static void arp_keys(uint32_t kdn, uint32_t kup, uint32_t btn, uint32_t now)

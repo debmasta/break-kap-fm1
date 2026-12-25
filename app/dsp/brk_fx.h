@@ -223,6 +223,7 @@ void brk_fx_set(const brk_fx_t *p);
 /* the pads' voices' state: BRK_PAD_V * BRK_PAD_ST_BYTES, 4-aligned, in the caller's RAM (the pool); 0: no pads */
 void brk_fx_pad_buffer(void *mem);
 /* voice v (0..BRK_PAD_V-1): its effect (on is ignored; MB COMP passes), on (held or latched) or let go */
+void brk_fx_pad_id(uint32_t v, uint32_t id);   /* voice v also sounds while REC's list holds id (brk_padev_ids; 0: none) */
 void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on);
 uint32_t brk_fx_pad_busy(void);          /* bit v: voice v still sounds (on, fading or its tail ringing) */
 /* the dub delay's line: 16-bit mono in the caller's RAM (the app's pool), and the tempo it follows */

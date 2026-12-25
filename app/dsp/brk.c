@@ -511,6 +511,8 @@ BRK_COLD void brk_padev(const uint32_t *iv, uint32_t n, uint32_t steps)
     p_pev_steps = steps;
     p_pev_n = n;
 }
+static uint32_t pev_ids;
+uint32_t brk_padev_ids(void) { return pev_ids; }
 static uint32_t pev_pads(void)
 {
     uint32_t n = p_pev_n, T = p_pev_steps * 16u, i, m = 0u, t;
@@ -521,9 +523,10 @@ static uint32_t pev_pads(void)
     t = ((uint32_t)step % p_pev_steps) * 16u + (uint32_t)(brk_clampf(ph, 0.0f, 0.999f) * 16.0f);
     for (i = 0; i < n; i++) {
         uint32_t w = p_pev[i], s = w & 511u, len = w >> 9 & 1023u, id = w >> 19 & 31u;
-        if (id < BRK_NPADS && (len >= T || (t + T - s) % T < len))   /* (16 and up: the ARP page's, the UI's) */
+        if ((len >= T || (t + T - s) % T < len))   /* (16 and up: the ARP page's, brk_fx.c's) */
             m |= 1u << id;
     }
+    pev_ids = m;
     return m & ((1u << BRK_NPADS) - 1u);
 }
 
@@ -926,6 +929,7 @@ void brk_render(float *out, uint32_t n)
     int playing = p_playing, keep = p_keep;
     grain_src_t csrc;
     n_renders++;
+    pev_ids = 0u;
     if (playing)                         /* the pads the pattern holds on this step, with the ones held by hand */
         pads |= pat_pads() | pev_pads();
     pads = pads_mode(pads);

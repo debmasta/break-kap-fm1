@@ -642,7 +642,27 @@ static void input(void)
     ui.btn = btn;
 }
 
-void app_input_only(void) { input(); }
+/* the panel, and REC's black keys written as they are played: every pass of the loop, not only a frame's (a short tap
+ * keeps its place and its length) */
+static void input_rec(void)
+{
+    pfx_play = (uint16_t)(playing_now() ? pev_arp(0u) : 0u);   /* (before input: its pfx_update hears them) */
+    input();
+    if (ui.rec && playing_now()) {       /* REC: the black keys held, as they are played (when, how long), or erased (seq.c) */
+        uint32_t held = 0u, i;
+        if (ui.page != PG_ARP)           /* (on ARP the black keys are its effects: written as those) */
+            for (i = 0; i < BRK_NPADS; i++)
+                held |= (ui.keys >> BK[i] & 1u) << i;
+        held &= ~(uint32_t)chain_held;   /* (CHAIN: the keys writing it) */
+        held |= (uint32_t)(pfx_held | pfx_latched) << PEV_ARP;
+        if (ui.erase)
+            rec_pads(0u, ui.erase);      /* (the pads an older firmware wrote by steps, erased too) */
+        rec_pev(held, ui.erase);
+        rec_key_hold();
+    } else
+        rec_pev_end();
+}
+void app_input_only(void) { input_rec(); }
 
 static void leds(void)
 {
@@ -1126,22 +1146,8 @@ void app_frame(void)
     brk_status_t st;
     const brk_break_t *b;
     uint32_t now = plat_ms(), hdr;
-    pfx_play = (uint16_t)(playing_now() ? pev_arp() : 0u);   /* (before input: its pfx_update hears them) */
-    input();
+    input_rec();
     break_poll();
-    if (ui.rec && playing_now()) {       /* REC: the black keys held, as they are played (when, how long), or erased (seq.c) */
-        uint32_t held = 0u, i;
-        if (ui.page != PG_ARP)           /* (on ARP the black keys are its effects: written as those) */
-            for (i = 0; i < BRK_NPADS; i++)
-                held |= (ui.keys >> BK[i] & 1u) << i;
-        held &= ~(uint32_t)chain_held;   /* (CHAIN: the keys writing it) */
-        held |= (uint32_t)(pfx_held | pfx_latched) << PEV_ARP;
-        if (ui.erase)
-            rec_pads(0u, ui.erase);      /* (the pads an older firmware wrote by steps, erased too) */
-        rec_pev(held, ui.erase);
-        rec_key_hold();
-    } else
-        rec_pev_end();
     brk_padev(pevs.iv[set.pattern % NPAT], pevs.n[set.pattern % NPAT], pat_len());
     speak(now);                          /* (the screen reader: what this frame's input changed) */
     if (ui.touched)                      /* (the time itself: "now | 1" was a millisecond ahead half the time, and

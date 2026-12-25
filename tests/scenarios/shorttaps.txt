@@ -1,0 +1,27 @@
+# BREAK KAP FM-1: very short taps of an ARP effect (CRUSH) under REC: each kept where and as long as it was played, and heard
+wait 2600
+tap PLAY
+wait 300
+tap ARP
+wait 200
+tap REC
+wait 137
+key b3 down
+wait 25
+key b3 up
+wait 211
+key b3 down
+wait 30
+key b3 up
+wait 83
+key b3 down
+wait 20
+key b3 up
+wait 60
+tap REC
+wait 100
+expect_pev 3 6 24
+wait 1500
+wav st_play.wav
+wait 6000
+wavstop
