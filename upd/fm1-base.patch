@@ -139,7 +139,7 @@ index 7660473..75824ed 100644
 +                                          * app area, only then (the RAM driver reads fl_app_open: RAM) */
 +static volatile uint8_t fl_app_open;
 +#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_XDATA_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || \
-+                             (fl_app_open && FL_IN(off, n, 0x4000u, 0x93000u)))
++                             (fl_app_open && FL_IN(off, n, 0x4000u, 0xFF000u)))
 +#endif
  #include "fm1_flash.h"
  #include "fm1_xip.h"
